@@ -1,8 +1,10 @@
+/* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.1';
+  const VER = '1.2';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const toast = (msg, ms) => {
     let t = document.getElementById('ylr-toast');
     if (!t) { t = document.createElement('div'); t.id = 'ylr-toast'; document.body.appendChild(t); }
@@ -13,8 +15,37 @@
   if (!gm || !/a-bly\.com$/.test(H)) { toast('에이블리 상품 페이지에서 눌러주세요.', 3000); return; }
   const ID = gm[1];
   const isReviews = /\/reviews/.test(P);
+  const onM = H === 'm.a-bly.com';
+  const onGoods = !isReviews && !onM; // mobile.a-bly.com 상품 상세
 
-  /* ---------- 1단계: 상품 페이지에서 상품 정보 읽기 ---------- */
+  /* ---------- 저장소 ---------- */
+  const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
+  const readCarry = () => { try { if (window.name.startsWith('YLR:')) return JSON.parse(window.name.slice(4)); } catch (e) {} return null; };
+  const carry = readCarry();
+  if (carry && carry.gs && !LS('ylr_gs_url')) LS('ylr_gs_url', carry.gs);
+  const gsUrl = () => LS('ylr_gs_url') || '';
+  const pack = (r) => [r.sno, r.created_at, r.goods_option || [], r.eval, r.size_rate, r.color_rate, r.height, r.weight, r.imgN ?? (r.images || []).length, r.contents || ''];
+  const unpack = (a) => ({ sno: a[0], created_at: a[1], goods_option: a[2], eval: a[3], size_rate: a[4], color_rate: a[5], height: a[6], weight: a[7], imgN: a[8], contents: a[9] });
+  const setCarry = (obj) => { try { window.name = 'YLR:' + JSON.stringify({ ...obj, gs: gsUrl() }); } catch (e) {} };
+  const saveCache = (G, R) => {
+    const obj = { id: ID, G, at: Date.now(), data: R.map(pack) };
+    setCarry(obj);
+    const s = JSON.stringify(obj);
+    const keys = () => { const k = []; try { for (let i = 0; i < localStorage.length; i++) { const n = localStorage.key(i); if (n && n.startsWith('ylr_cache_')) k.push(n); } } catch (e) {} return k; };
+    const prune = (keep) => {
+      const ks = keys().filter(k => k !== 'ylr_cache_' + ID).map(k => { let at = 0; try { at = JSON.parse(LS(k)).at || 0; } catch (e) {} return [k, at]; }).sort((a, b) => a[1] - b[1]);
+      while (ks.length > keep) LS(ks.shift()[0], null);
+    };
+    prune(7);
+    for (let i = 0; i < 4; i++) { try { localStorage.setItem('ylr_cache_' + ID, s); return; } catch (e) { prune(Math.max(0, 5 - i * 2)); } }
+  };
+  const loadCache = () => {
+    if (carry && carry.id === ID && Array.isArray(carry.data)) return carry;
+    try { const o = JSON.parse(LS('ylr_cache_' + ID) || 'null'); if (o && Array.isArray(o.data)) return o; } catch (e) {}
+    return null;
+  };
+
+  /* ---------- 상품 페이지에서 상품 정보 읽기 ---------- */
   const scrapeGoods = () => {
     const txt = document.body.innerText;
     const metas = (p) => [...document.querySelectorAll(`meta[property="${p}"]`)].map(m => m.content || '');
@@ -27,7 +58,6 @@
     let cats = [];
     if (name && desc.includes(name)) cats = desc.slice(desc.indexOf(name) + name.length).split(',').map(s => s.trim()).filter(Boolean);
     const img = metas('og:image').filter(u => !/\.gif/i.test(u)).pop() || metas('og:image').pop() || '';
-    // 가격: 상품명 다음 구간에서 가장 낮은 금액(쿠폰적용가/할인가)
     let price = '';
     const ni = name ? txt.indexOf(name) : -1;
     if (ni >= 0) {
@@ -39,7 +69,7 @@
     }
     const num = (re) => { const m = txt.match(re); return m ? +m[1].replace(/,/g, '') : ''; };
     const buying = num(/([\d,]+)명이 이 상품을 구매하는 중/);
-    const reviewCount = num(/리뷰\s*([\d,]+)/);
+    const reviewCount = num(/리뷰\s*([\d,]+)\s*\n[^\n]*만족/) || num(/\n리뷰\s*([\d,]+)\s*\n/);
     const sat = num(/(\d+)%가 만족/);
     const after = (label) => {
       const m = txt.match(new RegExp('\\n' + label + '\\s*\\n([^\\n]+)'));
@@ -48,7 +78,6 @@
     };
     const origin = after('제조국');
     const material = after('소재 or 재질') || after('소재');
-    // AI 실측 사이즈
     let size = '';
     const a = txt.indexOf('AI 실측 사이즈');
     if (a >= 0) {
@@ -64,7 +93,7 @@
           const short = (c) => c === '소매길이' ? '소매' : c === '소매단면' ? '소매단면' : c.replace(/단면$/, '');
           const rows = [];
           let i = fn - 1;
-          while (i < L.length && !isNum(L[i]) && i + cols.length < L.length + 1) {
+          while (i < L.length && !isNum(L[i])) {
             const label = L[i];
             const vals = L.slice(i + 1, i + 1 + cols.length);
             if (vals.length < cols.length || !vals.every(isNum)) break;
@@ -75,91 +104,109 @@
         }
       }
     }
-    return { id: ID, name, market, cats, img, price, buying, reviewCount, sat, origin, material, size, at: Date.now() };
+    const g = { id: ID, name, market, cats, img, price, buying, reviewCount, sat, origin, material, size, at: Date.now() };
+    Object.keys(g).forEach(k => { if (g[k] === '' || (Array.isArray(g[k]) && !g[k].length)) delete g[k]; });
+    return g;
+  };
+  const goReviews = (G, msg) => {
+    setCarry({ id: ID, G });
+    toast(msg);
+    setTimeout(() => { location.href = `https://m.a-bly.com/goods/${ID}/reviews`; }, 1500);
   };
 
-  if (H !== 'm.a-bly.com' || !isReviews) {
-    let g = null;
-    if (!isReviews && H !== 'm.a-bly.com') { try { g = scrapeGoods(); } catch (e) { g = null; } }
-    if (g) window.name = 'YLR:' + JSON.stringify(g);
-    toast(g ? '상품 정보를 읽었어요.\n리뷰 페이지로 이동하면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.'
-            : '리뷰 분석 페이지로 이동해요.\n열리면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.');
-    setTimeout(() => { location.href = `https://m.a-bly.com/goods/${ID}/reviews`; }, 1600);
-    return;
+  let G, R0;
+  if (!onM || !isReviews) {
+    if (onGoods) {
+      let fresh = {};
+      try { fresh = scrapeGoods(); } catch (e) {}
+      const c = loadCache();
+      if (c) { G = { ...(c.G || {}), ...fresh, id: ID }; R0 = c.data.map(unpack); }
+      else { goReviews({ id: ID, ...fresh }, '상품 정보를 읽었어요.\n리뷰 페이지로 이동하면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.'); return; }
+    } else {
+      const c = loadCache();
+      if (c) { G = { ...(c.G || {}), id: ID }; R0 = c.data.map(unpack); }
+      else { goReviews((carry && carry.id === ID && carry.G) || { id: ID }, '리뷰 분석 페이지로 이동해요.\n열리면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.'); return; }
+    }
   }
 
-  /* ---------- 2단계: 리뷰 페이지(m.a-bly.com)에서 수집 ---------- */
-  let G = null;
-  try { if (window.name.startsWith('YLR:')) { const o = JSON.parse(window.name.slice(4)); if (o.id === ID) G = o; } } catch (e) {}
-  G = G || { id: ID };
-  { const m = document.body.innerText.match(/리뷰\s*([\d,]+)\s*개/); if (m) G.reviewCount = +m[1].replace(/,/g, ''); }
-
-  document.getElementById(PID)?.remove();
+  /* ---------- 리뷰 수집 (m.a-bly.com 리뷰 페이지) ---------- */
   const S = window.__ylr = window.__ylr || { data: new Map(), hooked: false };
-  const RE = new RegExp('/goods/' + ID + '/reviews/\\?');
-  const take = (u, j) => {
-    try {
-      const ord = new URL(u, location.href).searchParams.get('order');
-      if (ord === 'LATEST' && j && Array.isArray(j.reviews)) j.reviews.forEach(r => S.data.set(r.sno, r));
-    } catch (e) {}
-  };
-  if (!S.hooked) {
-    S.hooked = true;
-    const of = window.fetch;
-    window.fetch = async function (...a) {
-      const r = await of.apply(this, a);
-      try { const u = (a[0] && a[0].url) || String(a[0]); if (RE.test(u)) r.clone().json().then(j => take(u, j)).catch(() => {}); } catch (e) {}
-      return r;
+  const collect = async (G, cont) => {
+    const RE = new RegExp('/goods/' + ID + '/reviews/\\?');
+    const take = (u, j) => {
+      try {
+        const ord = new URL(u, location.href).searchParams.get('order');
+        if (ord === 'LATEST' && j && Array.isArray(j.reviews)) j.reviews.forEach(r => S.data.set(r.sno, r));
+      } catch (e) {}
     };
-    const XO = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (m, u) {
-      if (RE.test(String(u))) this.addEventListener('load', () => { try { take(String(u), JSON.parse(this.responseText)); } catch (e) {} });
-      return XO.apply(this, arguments);
+    if (!S.hooked) {
+      S.hooked = true;
+      const of = window.fetch;
+      window.fetch = async function (...a) {
+        const r = await of.apply(this, a);
+        try { const u = (a[0] && a[0].url) || String(a[0]); if (RE.test(u)) r.clone().json().then(j => take(u, j)).catch(() => {}); } catch (e) {}
+        return r;
+      };
+      const XO = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (m, u) {
+        if (RE.test(String(u))) this.addEventListener('load', () => { try { take(String(u), JSON.parse(this.responseText)); } catch (e) {} });
+        return XO.apply(this, arguments);
+      };
+    }
+    const SORTS = ['추천순', '좋아요순', '최신순'];
+    const visLeaves = (t) => [...document.querySelectorAll('body *')].filter(el => !el.closest('#' + PID) && el.children.length === 0 && el.textContent.trim() === t && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    const curSort = () => { for (const el of document.querySelectorAll('body *')) { if (!el.closest('#' + PID) && el.children.length === 0 && SORTS.includes(el.textContent.trim()) && el.getClientRects().length) return el; } return null; };
+    const pick = async (label) => {
+      const c = curSort(); if (!c) return false;
+      c.click(); await sleep(500);
+      const opts = visLeaves(label).filter(el => el !== c);
+      const o = opts[opts.length - 1];
+      if (!o) { document.body.click(); return false; }
+      o.click(); await sleep(900); return true;
     };
-  }
-
-  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-  const SORTS = ['추천순', '좋아요순', '최신순'];
-  const visLeaves = (t) => [...document.querySelectorAll('body *')].filter(el => el.children.length === 0 && el.textContent.trim() === t && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
-  const curSort = () => { for (const el of document.querySelectorAll('body *')) { if (el.children.length === 0 && SORTS.includes(el.textContent.trim()) && el.getClientRects().length) return el; } return null; };
-  const pick = async (label) => {
-    const c = curSort(); if (!c) return false;
-    c.click(); await sleep(500);
-    const opts = visLeaves(label).filter(el => el !== c);
-    const o = opts[opts.length - 1] || (c.textContent.trim() === label ? null : null);
-    if (!o) { document.body.click(); return false; }
-    o.click(); await sleep(900); return true;
-  };
-
-  toast('리뷰를 최신순으로 불러오는 중이에요…');
-  window.scrollTo(0, 0);
-  await sleep(300);
-  const c0 = curSort();
-  if (c0 && c0.textContent.trim() === '최신순') { await pick('추천순'); }
-  let ok = await pick('최신순');
-  if (!ok) { await sleep(800); ok = await pick('최신순'); }
-  for (let i = 0; i < 10 && !S.data.size; i++) await sleep(300);
-  if (!S.data.size) { toast('최신순 리뷰를 불러오지 못했어요. 정렬을 「최신순」으로 직접 바꾼 뒤 다시 눌러주세요.', 6000); return; }
-
-  const load = async () => {
+    if (!cont || !S.data.size) {
+      toast('리뷰를 최신순으로 불러오는 중이에요…');
+      window.scrollTo(0, 0); await sleep(300);
+      const c0 = curSort();
+      if (c0 && c0.textContent.trim() === '최신순') await pick('추천순');
+      if (!(await pick('최신순'))) { await sleep(800); await pick('최신순'); }
+      for (let i = 0; i < 12 && !S.data.size; i++) await sleep(300);
+      if (!S.data.size) { toast('최신순 리뷰를 불러오지 못했어요. 정렬을 「최신순」으로 직접 바꾼 뒤 다시 눌러주세요.', 6000); return null; }
+    }
     let last = S.data.size, stall = 0;
     for (let i = 0; i < 1500; i++) {
-      // 멈춘 것 같으면 살짝 올렸다 내려서 다음 페이지 로딩을 다시 깨움
       if (stall && stall % 3 === 0) { window.scrollBy(0, -900); await sleep(300); }
       window.scrollTo(0, document.documentElement.scrollHeight);
       await sleep(700);
       const n = S.data.size;
       toast(`리뷰 불러오는 중… ${n}${G.reviewCount ? ' / ' + G.reviewCount : ''}개${stall > 4 ? '\n(에이블리 응답 기다리는 중)' : ''}`);
       if (G.reviewCount && n >= G.reviewCount) break;
-      const limit = G.reviewCount && n < G.reviewCount ? 45 : 14; // 총 개수보다 적으면 30초 이상 기다림
+      const limit = G.reviewCount && n < G.reviewCount ? 45 : 14;
       if (n === last) { if (++stall > limit) break; } else { stall = 0; last = n; }
     }
     document.getElementById('ylr-toast')?.remove();
     window.scrollTo(0, 0);
+    return [...S.data.values()].filter(r => String(r.goods_sno) === ID);
   };
-  await load();
 
-  let R = [];
+  let cachedAt = null;
+  if (onM && isReviews) {
+    const c = loadCache();
+    G = { ...((c && c.G) || {}), ...((carry && carry.id === ID && carry.G) || {}), id: ID };
+    { const m = document.body.innerText.match(/리뷰\s*([\d,]+)\s*개/); if (m) G.reviewCount = +m[1].replace(/,/g, ''); }
+    const fresh = c && Date.now() - (c.at || 0) < 6 * 3600e3 && (!G.reviewCount || c.data.length >= G.reviewCount);
+    if (fresh) { R0 = c.data.map(unpack); cachedAt = c.at; }
+    else {
+      const got = await collect(G, false);
+      if (!got) return;
+      R0 = got;
+      if (!G.name && R0[0]) G.name = R0[0].goods_name;
+      saveCache(G, R0);
+    }
+  } else {
+    const c = loadCache(); cachedAt = c && c.at;
+    saveCache(G, R0); // 상품 페이지 쪽에도 보관
+  }
 
   /* ---------- 분석 ---------- */
   const EVAL = { 0: '만족해요', 1: '아쉬워요' };
@@ -198,25 +245,21 @@
     for (const [k, re] of list) { const m = t.match(re); if (m && !negated(t, m.index, m[0].length)) out.push(k); }
     return out;
   };
-  let levels = 1, months = [];
-  const prepare = () => {
-    R = [...S.data.values()].filter(r => String(r.goods_sno) === ID).sort((a, b) => a.created_at < b.created_at ? 1 : -1);
-    if (!G.name && R[0]) G.name = R[0].goods_name;
-    R.forEach(r => { if (!r._m) { r._pos = hits(r, POS); r._neg = hits(r, NEG); r._m = r.created_at.slice(0, 7); r._d = r.created_at.slice(0, 10); } });
+  let R = [], levels = 1, months = [], optLevel = 0;
+  const prepare = (list) => {
+    R = list.slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1);
+    R.forEach(r => { r._pos = hits(r, POS); r._neg = hits(r, NEG); r._m = r.created_at.slice(0, 7); r._d = r.created_at.slice(0, 10); r._flat = (r.contents || '').replace(/\s+/g, '').toLowerCase(); });
     levels = Math.max(1, ...R.map(r => (r.goods_option || []).length));
     months = [...new Set(R.map(r => r._m))].sort();
   };
-  prepare();
-  let optLevel = 0;
+  prepare(R0);
   const optOf = (r) => ((r.goods_option || [])[optLevel] || '(없음)').trim();
 
   /* ---------- 패널 ---------- */
-  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (n) => (+n || 0).toLocaleString('ko-KR');
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   const today = new Date(); const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
-
   const catMap = (cats, name) => {
     const s = (cats || []).join(' ') + ' ' + (name || '');
     if (/원피스/.test(s)) return '원피스';
@@ -227,14 +270,22 @@
     if (/가방|모자|벨트|액세서리|양말|주얼리|소품/.test(s)) return '패션소품';
     return '';
   };
+  const qRegex = (q) => { const cs = [...q.replace(/\s+/g, '')]; if (!cs.length) return null; return new RegExp(cs.map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'gi'); };
+  const hl = (text, re) => {
+    if (!re) return esc(text);
+    let out = '', last = 0; re.lastIndex = 0; let m;
+    while ((m = re.exec(text))) { if (!m[0]) { re.lastIndex++; continue; } out += esc(text.slice(last, m.index)) + '<mark>' + esc(m[0]) + '</mark>'; last = m.index + m[0].length; }
+    return out + esc(text.slice(last));
+  };
 
+  document.getElementById(PID)?.remove();
   const box = document.createElement('div');
   box.id = PID;
   document.body.appendChild(box);
   const st = document.createElement('style');
-  st.textContent = `#${PID}{position:fixed;top:0;right:0;width:min(560px,100vw);height:100vh;overflow:auto;z-index:2147483646;background:#fbfaf8;color:#222;font:13px/1.55 -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:-8px 0 30px rgba(0,0,0,.18);border-left:1px solid #e5e1da}
+  st.textContent = `#${PID}{position:fixed;top:0;right:0;width:min(620px,100vw);height:100vh;overflow:auto;z-index:2147483646;background:#fbfaf8;color:#222;font:13px/1.55 -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:-8px 0 30px rgba(0,0,0,.18);border-left:1px solid #e5e1da;text-align:left}
 #${PID} *{box-sizing:border-box;font-family:inherit}
-#${PID} .hd{position:sticky;top:0;background:#fbfaf8;border-bottom:1px solid #e5e1da;padding:14px 18px;display:flex;align-items:center;gap:10px;z-index:2}
+#${PID} .hd{position:sticky;top:0;background:#fbfaf8;border-bottom:1px solid #e5e1da;padding:12px 18px;display:flex;align-items:center;gap:10px;z-index:2}
 #${PID} .hd b{font-size:15px;flex:1}
 #${PID} .x{border:0;background:#eee;border-radius:8px;width:30px;height:30px;cursor:pointer;font-size:16px}
 #${PID} section{padding:14px 18px;border-bottom:1px solid #ece8e1}
@@ -243,14 +294,14 @@
 #${PID} .kp div{background:#fff;border:1px solid #ece8e1;border-radius:10px;padding:8px 10px}
 #${PID} .kp span{display:block;color:#8a8178;font-size:11px}
 #${PID} .kp em{font-style:normal;font-size:17px;font-weight:700}
-#${PID} select,#${PID} input[type=text],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:12px;color:#222}
+#${PID} select,#${PID} input[type=text],#${PID} input[type=search],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:12px;color:#222}
 #${PID} .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-#${PID} table{border-collapse:collapse;width:100%;font-size:12px;background:#fff}
-#${PID} th,#${PID} td{border:1px solid #ece8e1;padding:4px 6px;text-align:right;white-space:nowrap}
-#${PID} th:first-child,#${PID} td:first-child{text-align:left}
+#${PID} table{border-collapse:collapse;width:100%;font-size:11px;background:#fff;table-layout:fixed}
+#${PID} th,#${PID} td{border:1px solid #ece8e1;padding:3px 3px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:62px}
+#${PID} th:last-child,#${PID} td:last-child{width:40px}
 #${PID} th{background:#f3efe9;font-weight:600}
 #${PID} tr.tt td{font-weight:700;background:#faf7f2}
-#${PID} .tw{overflow:auto;max-height:360px}
 #${PID} .bar{display:flex;align-items:center;gap:8px;margin:3px 0}
 #${PID} .bar span{width:72px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #${PID} .bar i{display:block;height:14px;background:#7d8b5a;border-radius:3px}
@@ -261,27 +312,61 @@
 #${PID} .chip{border:1px solid #d9d3ca;background:#fff;border-radius:999px;padding:3px 10px;cursor:pointer;font-size:12px}
 #${PID} .chip.on{background:#222;color:#fff;border-color:#222}
 #${PID} .chip.neg{border-color:#e3b5a8}
-#${PID} .rv{background:#fff;border:1px solid #ece8e1;border-radius:10px;padding:8px 10px;margin:6px 0;font-size:12px}
-#${PID} .rv .m{color:#8a8178;font-size:11px;margin-bottom:2px}
-#${PID} .rv .tg{display:inline-block;background:#f6e3dd;color:#8a3b25;border-radius:4px;padding:0 5px;margin-right:3px;font-size:11px}
+#${PID} .rv{background:#fff;border:1px solid #ece8e1;border-radius:9px;padding:7px 10px;margin:5px 0;font-size:12px;cursor:pointer}
+#${PID} .rv:hover{border-color:#c9c1b4}
+#${PID} .rv .m{color:#6f675e;font-size:11px;display:flex;gap:6px;align-items:center}
+#${PID} .rv .m b{margin-left:auto;font-weight:400;color:#aaa}
+#${PID} .rv .pv{color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+#${PID} .rv .full{display:none;margin-top:6px;white-space:pre-wrap;color:#222}
+#${PID} .rv.open .full{display:block}#${PID} .rv.open .pv{display:none}#${PID} .rv.open .m b{transform:rotate(180deg)}
+#${PID} .rv .tg{display:inline-block;background:#f6e3dd;color:#8a3b25;border-radius:4px;padding:0 5px;font-size:10px}
+#${PID} mark{background:#ffe27a;color:inherit;padding:0 1px;border-radius:2px}
+#${PID} .q{flex:1 1 200px;font-size:13px!important;padding:8px 10px!important}
 #${PID} .fg{display:grid;grid-template-columns:118px 1fr;gap:5px 8px;align-items:start}
 #${PID} .fg label{font-size:12px;color:#5f574e;padding-top:5px}
-#${PID} .fg label small{color:#aaa}
 #${PID} .fg textarea{width:100%;min-height:30px;resize:vertical}
 #${PID} .fg input[type=text]{width:100%}
 #${PID} .fg .auto{font-size:11px;color:#9a9188;padding-top:6px}
-#${PID} .btn{border:0;border-radius:9px;padding:9px 14px;cursor:pointer;font-weight:700;font-size:13px}
+#${PID} .btn{border:0;border-radius:9px;padding:8px 13px;cursor:pointer;font-weight:700;font-size:13px}
 #${PID} .p{background:#222;color:#fff}
 #${PID} .s{background:#ece8e1;color:#222}
+#${PID} .g{background:#1e7d45;color:#fff}
 #${PID} .warn{margin-top:10px;background:#fbeae6;border:1px solid #e9b9ab;color:#7a2c1b;border-radius:10px;padding:10px 12px;font-size:12px;font-weight:600}
-#${PID} .warn .btn{margin-top:8px;display:block;padding:7px 12px;font-size:12px}
+#${PID} .info{margin-top:8px;font-size:11px;color:#8a8178;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#${PID} .info .btn{padding:4px 10px;font-size:11px}
 #${PID} .note{font-size:11px;color:#8a8178;margin-top:6px}
-#${PID} .ok{color:#3d7a3d;font-weight:700;font-size:12px;margin-left:6px}`;
+#${PID} .ok{font-weight:700;font-size:12px}
+#${PID} details.set{margin-top:10px;font-size:12px}
+#${PID} details.set summary{cursor:pointer;color:#7a6f62}
+#${PID} details.set input{width:100%;margin:6px 0}`;
   box.appendChild(st);
 
-  const state = { from: months[0], to: months[months.length - 1], color: '', mode: 'all', kw: '' };
+  const hd = document.createElement('div'); hd.className = 'hd';
+  hd.innerHTML = `<b>여늘 리뷰 분석 <small style="font-weight:400;color:#999">v${VER}</small></b><button class="x" title="닫기">✕</button>`;
+  hd.querySelector('.x').onclick = () => box.remove();
+  box.appendChild(hd);
 
+  const state = { from: months[0], to: months[months.length - 1], color: '', mode: 'all', kw: '', q: '', rvOpen: false, shown: 60, open: new Set() };
   const inRange = (r) => r._m >= state.from && r._m <= state.to;
+  let STATS = null;
+
+  const refresh = async () => {
+    if (onM && isReviews) {
+      box.style.display = 'none';
+      const got = await collect(G, true);
+      box.style.display = '';
+      if (!got) return;
+      prepare(got); saveCache(G, R); cachedAt = null;
+      state.from = months[0]; state.to = months[months.length - 1];
+      render(); fillRow(true);
+    } else {
+      LS('ylr_cache_' + ID, null);
+      goReviews(G, '리뷰를 새로 불러오러 리뷰 페이지로 이동해요.\n열리면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.');
+    }
+  };
+
+  const body = document.createElement('div');
+  box.appendChild(body);
 
   const render = () => {
     const RR = R.filter(inRange);
@@ -297,26 +382,23 @@
     const posL = Object.entries(posC).sort((a, b) => b[1] - a[1]);
     const negL = Object.entries(negC).sort((a, b) => b[1] - a[1]);
     const allSat = pct(R.filter(r => r.eval === 0).length, R.length);
+    STATS = { RR, colors, by, posL, negL, sz, cl, ev };
+    const mOpts = months.map(m => `<option value="${m}">${m}</option>`).join('');
+    const age = cachedAt ? Math.round((Date.now() - cachedAt) / 60000) : null;
+    const ageTxt = age === null ? '방금 불러옴' : age < 60 ? `${age}분 전에 불러온 결과` : age < 1440 ? `${Math.round(age / 60)}시간 전에 불러온 결과` : `${Math.round(age / 1440)}일 전에 불러온 결과`;
 
-    let list = RR;
-    if (state.color) list = list.filter(r => optOf(r) === state.color);
-    if (state.mode === 'neg') list = list.filter(r => r.eval === 1 || r.size_rate !== 2 || r.color_rate !== 2 || r._neg.length);
-    if (state.kw) list = list.filter(r => r._pos.includes(state.kw) || r._neg.includes(state.kw));
-
-    const mOpts = months.map(m => `<option ${''}value="${m}">${m}</option>`).join('');
-    box.querySelector('.body')?.remove();
-    const b = document.createElement('div'); b.className = 'body';
-    b.innerHTML = `
+    body.innerHTML = `
 <section>
   <div style="font-weight:700;margin-bottom:6px">${esc(G.market ? G.market + ' · ' : '')}${esc(G.name || '')}</div>
   <div class="kp">
-    <div><span>수집한 리뷰</span><em>${fmt(R.length)}</em></div>
+    <div><span>불러온 리뷰</span><em>${fmt(R.length)}</em></div>
     <div><span>선택 기간</span><em>${fmt(RR.length)}</em></div>
     <div><span>만족도</span><em>${G.sat || allSat}%</em></div>
     <div><span>구매중</span><em>${G.buying ? fmt(G.buying) : '-'}</em></div>
   </div>
-  ${G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more">이어서 불러오기</button></div>` : ''}
-  ${G.price === undefined ? '<div class="note">상품 상세 페이지에서 버튼을 누르고 오면 판매가·구매중·소재·실측도 자동으로 채워져요.</div>' : ''}
+  ${G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more" style="margin-top:8px;display:block">이어서 불러오기</button></div>` : ''}
+  <div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button></div>
+  ${!G.price && !G.buying ? '<div class="note">상품 상세 페이지에서 버튼을 누르고 오면 판매가·구매중·소재·실측도 자동으로 채워져요.</div>' : ''}
 </section>
 <section>
   <h4>기간 · 옵션 기준</h4>
@@ -332,9 +414,9 @@
 </section>
 <section>
   <h4>월별 × 컬러</h4>
-  <div class="tw"><table><tr><th>컬러</th>${ms.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}<th>합계</th></tr>
-  ${colors.map(c => `<tr><td>${esc(c)}</td>${ms.map(m => `<td>${by[c][m] || ''}</td>`).join('')}<td><b>${by[c].t}</b></td></tr>`).join('')}
-  <tr class="tt"><td>합계</td>${ms.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}<td>${RR.length}</td></tr></table></div>
+  <table><tr><th>컬러</th>${ms.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}<th>합계</th></tr>
+  ${colors.map(c => `<tr><td title="${esc(c)}">${esc(c)}</td>${ms.map(m => `<td>${by[c][m] || ''}</td>`).join('')}<td><b>${by[c].t}</b></td></tr>`).join('')}
+  <tr class="tt"><td>합계</td>${ms.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}<td>${RR.length}</td></tr></table>
 </section>
 <section>
   <h4>평가 (선택 기간)</h4>
@@ -343,46 +425,67 @@
     <div><b>사이즈</b><br>${[1, 2, 3].map(k => `${SIZE[k]} ${sz[k] || 0}`).join('<br>')}</div>
     <div><b>색상</b><br>${[1, 2, 3].map(k => `${COLOR[k]} ${cl[k] || 0}`).join('<br>')}</div>
   </div>
-  <h4 style="margin-top:12px">좋은 점 키워드 <small style="font-weight:400">(누르면 해당 리뷰만)</small></h4>
+  <h4 style="margin-top:12px">좋은 점 키워드 <small style="font-weight:400">(누르면 해당 리뷰 본문)</small></h4>
   <div class="chips">${posL.map(([k, n]) => `<span class="chip ${state.kw === k ? 'on' : ''}" data-kw="${esc(k)}">${esc(k)} ${n}</span>`).join('') || '<span class="note">없음</span>'}</div>
   <h4 style="margin-top:12px">아쉬운 점 키워드</h4>
   <div class="chips">${negL.map(([k, n]) => `<span class="chip neg ${state.kw === k ? 'on' : ''}" data-kw="${esc(k)}">${esc(k)} ${n}</span>`).join('') || '<span class="note">없음</span>'}</div>
   <div class="note">키워드는 리뷰 본문에서 자동으로 찾은 참고용 집계예요.</div>
 </section>
-<section>
-  <h4>리뷰 보기 (${list.length}개${list.length > 150 ? ', 최근 150개 표시' : ''})</h4>
-  <div class="row" style="margin-bottom:6px">
+<section id="ylr-rv">
+  <div class="row"><h4 style="margin:0;flex:1">리뷰 본문</h4><button class="btn ${state.rvOpen ? 's' : 'p'}" data-a="rv">${state.rvOpen ? '접기' : `리뷰 본문 보기 (${fmt(RR.length)}개)`}</button></div>
+  ${state.rvOpen ? `<div class="row" style="margin-top:10px">
+    <input type="search" class="q" data-k="q" placeholder="본문 검색 (예: 털빠짐 — 띄어쓰기 상관없이)" value="${esc(state.q)}">
     <select data-k="color"><option value="">전체 컬러</option>${colors.map(c => `<option ${state.color === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <select data-k="mode"><option value="all">전체 리뷰</option><option value="neg" ${state.mode === 'neg' ? 'selected' : ''}>아쉬운 리뷰만</option></select>
     ${state.kw ? `<span class="chip on" data-kw="${esc(state.kw)}">${esc(state.kw)} ✕</span>` : ''}
-  </div>
-  ${list.slice(0, 150).map(r => `<div class="rv"><div class="m">${r._d} · ${esc((r.goods_option || []).join(' / '))} · ${EVAL[r.eval] || ''} · ${SIZE[r.size_rate] || ''} · ${COLOR[r.color_rate] || ''}${r.height ? ' · ' + r.height + 'cm' : ''}${r.weight ? ' ' + r.weight + 'kg' : ''}</div>${r._neg.map(k => `<span class="tg">${esc(k)}</span>`).join('')}${esc(r.contents || '(내용 없음)')}</div>`).join('')}
+  </div><div class="note" data-cnt></div><div data-list></div>` : ''}
 </section>`;
-    box.appendChild(b);
-    b.querySelector('[data-k=from]').value = state.from;
-    b.querySelector('[data-k=to]').value = state.to;
-    b.querySelectorAll('select[data-k]').forEach(s => s.onchange = () => {
+    body.appendChild(xl);
+
+    const $ = (s) => body.querySelector(s);
+    $('[data-k=from]').value = state.from;
+    $('[data-k=to]').value = state.to;
+    body.querySelectorAll('select[data-k]').forEach(s => s.onchange = () => {
       const k = s.dataset.k;
       if (k === 'lv') { optLevel = +s.value; state.color = ''; }
       else state[k] = s.value;
       if (state.from > state.to) [state.from, state.to] = [state.to, state.from];
+      if (k === 'color' || k === 'mode') { state.shown = 60; renderList(); return; }
       render(); fillRow(false);
     });
-    const more = b.querySelector('[data-a=more]');
-    if (more) more.onclick = async () => {
-      box.style.display = 'none';
-      await load(); prepare();
-      state.from = months[0]; state.to = months[months.length - 1];
-      box.style.display = ''; render(); fillRow(true);
-    };
-    b.querySelector('[data-q=all]').onclick = () => { state.from = months[0]; state.to = months[months.length - 1]; render(); fillRow(false); };
-    b.querySelectorAll('[data-kw]').forEach(c => c.onclick = () => { state.kw = state.kw === c.dataset.kw ? '' : c.dataset.kw; render(); });
-    box.appendChild(xl); // 엑셀 섹션은 항상 맨 아래
-    b.__stats = { colors, by, RR, posL, negL, sz, cl };
-    box.__b = b;
+    $('[data-q=all]').onclick = () => { state.from = months[0]; state.to = months[months.length - 1]; render(); fillRow(false); };
+    body.querySelectorAll('[data-kw]').forEach(c => c.onclick = () => {
+      state.kw = state.kw === c.dataset.kw ? '' : c.dataset.kw; state.rvOpen = true; state.shown = 60;
+      render(); if (state.kw) $('#ylr-rv')?.scrollIntoView({ block: 'start' });
+    });
+    $('[data-a=rv]').onclick = () => { state.rvOpen = !state.rvOpen; state.shown = 60; render(); if (state.rvOpen) $('#ylr-rv')?.scrollIntoView({ block: 'start' }); };
+    $('[data-a=refresh]').onclick = refresh;
+    const more = $('[data-a=more]'); if (more) more.onclick = refresh;
+    const q = $('[data-k=q]');
+    if (q) { let tm; q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { state.q = q.value; state.shown = 60; renderList(); }, 180); }; }
+    if (state.rvOpen) renderList();
   };
 
-  /* ---------- 경쟁사분석 시트 행 ---------- */
+  const renderList = () => {
+    const list = body.querySelector('[data-list]'); if (!list) return;
+    let L = STATS.RR;
+    if (state.color) L = L.filter(r => optOf(r) === state.color);
+    if (state.mode === 'neg') L = L.filter(r => r.eval === 1 || r.size_rate !== 2 || r.color_rate !== 2 || r._neg.length);
+    if (state.kw) L = L.filter(r => r._pos.includes(state.kw) || r._neg.includes(state.kw));
+    const qq = state.q.replace(/\s+/g, '').toLowerCase();
+    if (qq) L = L.filter(r => r._flat.includes(qq));
+    const re = qq ? qRegex(state.q) : null;
+    body.querySelector('[data-cnt]').textContent = `${fmt(L.length)}개${qq ? ` · "${state.q.trim()}" 포함` : ''} · 줄을 누르면 본문이 펼쳐져요`;
+    list.innerHTML = L.slice(0, state.shown).map(r => {
+      const t = r.contents || '(내용 없음)';
+      const pv = (re ? (() => { re.lastIndex = 0; const m = re.exec(t); if (!m) return esc(t.slice(0, 60)); const s = Math.max(0, m.index - 20); return (s ? '…' : '') + hl(t.slice(s, s + 70), qRegex(state.q)); })() : esc(t.slice(0, 60)));
+      return `<div class="rv ${state.open.has(r.sno) ? 'open' : ''}" data-sno="${r.sno}"><div class="m"><span>${r._d}</span><span>${esc((r.goods_option || []).join(' / '))}</span><span>${EVAL[r.eval] || ''}</span>${r.size_rate !== 2 ? `<span>${SIZE[r.size_rate] || ''}</span>` : ''}${r.color_rate !== 2 ? `<span>${COLOR[r.color_rate] || ''}</span>` : ''}${r.height ? `<span>${r.height}cm${r.weight ? ' ' + r.weight + 'kg' : ''}</span>` : ''}${r._neg.map(k => `<span class="tg">${esc(k)}</span>`).join('')}<b>▾</b></div><div class="pv">${pv}</div><div class="full">${hl(t, re ? qRegex(state.q) : null)}</div></div>`;
+    }).join('') + (L.length > state.shown ? `<button class="btn s" data-a="shown" style="width:100%;margin-top:6px">더 보기 (${fmt(L.length - state.shown)}개 남음)</button>` : '');
+    list.querySelectorAll('.rv').forEach(el => el.onclick = () => { const s = +el.dataset.sno; el.classList.toggle('open'); if (el.classList.contains('open')) state.open.add(s); else state.open.delete(s); });
+    const mb = list.querySelector('[data-a=shown]'); if (mb) mb.onclick = () => { state.shown += 100; renderList(); };
+  };
+
+  /* ---------- 엑셀 행 + 구글시트 ---------- */
   const COLS = [
     ['A', '카테고리'], ['B', '사진'], ['C', '경쟁사'], ['D', '유형'], ['E', '랭킹'], ['F', '타겟 경쟁사 URL'], ['G', '타겟 경쟁사 판매가'],
     ['H', '최저가 경쟁사 URL'], ['I', '최저가'], ['J', '업로드일'], ['K', '누적 판매'], ['L', '일평균 판매'], ['M', '샘플 입고일'],
@@ -397,31 +500,37 @@
     O: `=IF(OR(N${r}="",M${r}="",J${r}=""),"",N${r}/MAX(1,M${r}-J${r}))`,
   });
   const xl = document.createElement('section');
-  xl.innerHTML = `<h4>엑셀 「경쟁사분석」 시트에 저장</h4>
+  xl.innerHTML = `<h4>저장하기</h4>
+  <div class="row" style="margin-bottom:10px"><button class="btn g" data-a="gs">구글 시트에 저장</button><span class="ok" data-gsmsg></span></div>
+  <details class="set" data-gsset><summary>구글 시트 연결 설정</summary>
+    <div class="note">「에이블리 경쟁사 분석」 시트의 Apps Script 웹앱 주소를 한 번만 넣어 두면 돼요.</div>
+    <input type="text" data-f="gs" placeholder="https://script.google.com/macros/s/…/exec"><button class="btn s" data-a="gssave">주소 저장</button>
+  </details>
+  <h4 style="margin-top:16px">엑셀 「경쟁사분석」 시트 행</h4>
   <div class="row" style="margin-bottom:8px">
     <span>붙여넣을 행 번호</span><input type="number" data-f="row" style="width:70px" min="2">
     <label style="font-size:12px"><input type="checkbox" data-f="img" checked> 사진은 =IMAGE() 수식으로</label>
   </div>
   <div class="fg"></div>
-  <div class="row" style="margin-top:10px"><button class="btn p" data-a="copy">행 복사하기</button><button class="btn s" data-a="csv">리뷰 CSV 받기</button><span class="ok"></span></div>
-  <div class="note">엑셀에서 「경쟁사분석」 시트의 A열, 위에 적은 행 번호 칸을 클릭하고 Ctrl+V 하세요. L·M·O열 계산식은 그 행 번호에 맞춰 함께 들어가요. 비어 있는 칸은 직접 채우면 돼요.</div>`;
+  <div class="row" style="margin-top:10px"><button class="btn p" data-a="copy">행 복사하기</button><button class="btn s" data-a="csv">리뷰 CSV 받기</button><span class="ok" data-cpmsg style="color:#3d7a3d"></span></div>
+  <div class="note">엑셀 「경쟁사분석」 시트의 A열, 위에 적은 행 번호 칸을 클릭하고 Ctrl+V 하세요. L·M·O열 계산식은 그 행 번호에 맞춰 함께 들어가요.</div>`;
   const fg = xl.querySelector('.fg');
   COLS.forEach(([c, label]) => {
-    const multi = 'TUVW'.includes(c) && c.length === 1;
+    const multi = ['T', 'U', 'V', 'W'].includes(c);
     fg.insertAdjacentHTML('beforeend', `<label>${c} ${esc(label)}</label>${AUTO[c] ? '<div class="auto">계산식 자동</div>' : c === 'B' ? '<div class="auto" data-img></div>' : c === 'A' ? `<select data-c="A"><option></option>${['아우터', '상의', '팬츠', '스커트', '원피스', '패션소품'].map(o => `<option>${o}</option>`).join('')}</select>` : c === 'D' ? `<select data-c="D"><option></option>${['셀럽', '셀럽(파트너스)', '쇼핑몰', '쇼핑몰(파트너스)'].map(o => `<option>${o}</option>`).join('')}</select>` : multi ? `<textarea data-c="${c}" rows="3"></textarea>` : `<input type="text" data-c="${c}">`}`);
   });
   const F = (c) => xl.querySelector(`[data-c="${c}"]`);
+  const val = (c) => { const el = F(c); return el ? el.value.trim() : ''; };
   const fillRow = (all) => {
-    const b = box.__b; if (!b) return;
-    const { colors, by, RR, posL, negL, sz, cl } = b.__stats;
+    if (!STATS) return;
+    const { colors, by, RR, posL, negL, sz, cl } = STATS;
     const set = (c, v) => { const el = F(c); if (el) el.value = v ?? ''; };
     if (all) {
       set('A', catMap(G.cats, G.name));
       set('C', G.market || '');
       set('F', `https://mobile.a-bly.com/goods/${ID}`);
       set('G', G.price || '');
-      const first = R.length ? R[R.length - 1]._d : '';
-      set('J', first);
+      set('J', R.length ? R[R.length - 1]._d : '');
       set('K', G.buying ? `=${G.buying}*0.6` : '');
       set('P', G.reviewCount || R.length);
       set('Q', G.sat ? G.sat + '%' : (R.length ? pct(R.filter(r => r.eval === 0).length, R.length) + '%' : ''));
@@ -431,8 +540,7 @@
       set('AA', ymd);
       xl.querySelector('[data-img]').innerHTML = G.img ? `<img src="${esc(G.img)}" style="height:48px;border-radius:4px;vertical-align:middle"> 대표 이미지` : '<span>이미지 정보 없음 (직접 넣기)</span>';
     }
-    const top = posL.slice(0, 3).map(([k]) => '- ' + k);
-    set('T', top.join('\n'));
+    set('T', posL.slice(0, 3).map(([k]) => '- ' + k).join('\n'));
     const neg = negL.filter(([, n]) => n >= 2).slice(0, 4).map(([k, n]) => `- ${k} (${n})`);
     const extra = [];
     if ((sz[1] || 0) + (sz[3] || 0) >= Math.max(3, RR.length * 0.05)) extra.push(`- 사이즈: 작아요 ${sz[1] || 0} / 커요 ${sz[3] || 0}`);
@@ -451,13 +559,12 @@
     return COLS.map(([c]) => {
       if (fx[c]) return fx[c];
       if (c === 'B') return useImg && G.img ? `=IMAGE("${G.img}")` : '';
-      const el = F(c); let v = el ? el.value.trim() : '';
+      let v = val(c);
       if (c === 'G' || c === 'P') v = v.replace(/[,원\s]/g, '');
       return v;
     }).map(tsvCell).join('\t');
   };
   const copy = async (text) => {
-    // 클릭 직후 바로 복사(가장 확실한 방법) → 안 되면 Clipboard API
     const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
     document.body.appendChild(ta); ta.focus(); ta.select();
     let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
@@ -467,24 +574,67 @@
   };
   xl.querySelector('[data-a=copy]').onclick = async () => {
     const ok = await copy(buildRow());
-    const msg = xl.querySelector('.ok');
+    const msg = xl.querySelector('[data-cpmsg]');
     if (ok) { msg.textContent = `복사했어요 → A${rowIn.value} 칸에 Ctrl+V`; LS('ylr_next_row', String((+rowIn.value || 20) + 1)); }
     else msg.textContent = '복사에 실패했어요. 다시 눌러주세요.';
   };
   xl.querySelector('[data-a=csv]').onclick = () => {
     const head = ['작성일', '옵션', '만족도', '사이즈', '색상', '키', '몸무게', '사진 수', '좋은 점', '아쉬운 점', '본문'];
     const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const lines = [head.map(q).join(',')].concat(R.map(r => [r._d, (r.goods_option || []).join(' / '), EVAL[r.eval], SIZE[r.size_rate], COLOR[r.color_rate], r.height || '', r.weight || '', (r.images || []).length, r._pos.join(', '), r._neg.join(', '), r.contents || ''].map(q).join(',')));
+    const lines = [head.map(q).join(',')].concat(R.map(r => [r._d, (r.goods_option || []).join(' / '), EVAL[r.eval], SIZE[r.size_rate], COLOR[r.color_rate], r.height || '', r.weight || '', r.imgN ?? (r.images || []).length, r._pos.join(', '), r._neg.join(', '), r.contents || ''].map(q).join(',')));
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     const safe = (G.market || 'ably').replace(/[^\p{L}\p{N} _.-]/gu, '');
     a.href = URL.createObjectURL(blob); a.download = `리뷰_${safe}_${ID}_${ymd.replace(/-/g, '').slice(2)}.csv`; a.click();
   };
 
-  const hd = document.createElement('div'); hd.className = 'hd';
-  hd.innerHTML = `<b>여늘 리뷰 분석 <small style="font-weight:400;color:#999">v${VER}</small></b><button class="x" title="닫기">✕</button>`;
-  hd.querySelector('.x').onclick = () => box.remove();
-  box.appendChild(hd);
+  /* 구글 시트 저장: 본문 제외, 요약 1행 + 컬러×월 리뷰 수 */
+  const gsIn = xl.querySelector('[data-f=gs]');
+  gsIn.value = gsUrl();
+  xl.querySelector('[data-a=gssave]').onclick = () => {
+    const u = gsIn.value.trim();
+    const m = xl.querySelector('[data-gsmsg]');
+    if (u && !/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) { m.style.color = '#b0412e'; m.textContent = 'Apps Script 웹앱 주소(https://script.google.com/…/exec)를 넣어 주세요.'; return; }
+    LS('ylr_gs_url', u || null); setCarry({ ...(readCarry() || {}), id: ID });
+    m.style.color = '#1e7d45'; m.textContent = u ? '연결 주소를 저장했어요.' : '연결 주소를 지웠어요.';
+    xl.querySelector('[data-gsset]').open = false;
+  };
+  const sheetPayload = () => {
+    const { RR, colors, by, posL, negL, sz, cl } = STATS;
+    const allBy = {};
+    R.forEach(r => { const c = optOf(r); allBy[c] = allBy[c] || {}; allBy[c][r._m] = (allBy[c][r._m] || 0) + 1; });
+    const summary = {
+      '조사일': ymd, '상품번호': ID, '경쟁사': G.market || '', '상품명': G.name || '', 'URL': `https://mobile.a-bly.com/goods/${ID}`,
+      '카테고리': val('A'), '유형': val('D'), '판매가': G.price || '', '구매중': G.buying || '', '추정 누적판매': G.buying ? Math.round(G.buying * 0.6) : '',
+      '전체 리뷰 수': G.reviewCount || R.length, '불러온 리뷰 수': R.length, '만족도': G.sat ? G.sat / 100 : (R.length ? R.filter(r => r.eval === 0).length / R.length : ''),
+      '첫 리뷰일': R.length ? R[R.length - 1]._d : '', '분석 기간': `${state.from} ~ ${state.to}`, '기간 리뷰 수': RR.length,
+      '주문 많은 컬러': colors[0] || '', '컬러별 리뷰 수': colors.map(c => `${c} ${by[c].t}`).join(', '),
+      '사이즈 평가': `작아요 ${sz[1] || 0} / 잘 맞아요 ${sz[2] || 0} / 커요 ${sz[3] || 0}`,
+      '색상 평가': `어두워요 ${cl[1] || 0} / 같아요 ${cl[2] || 0} / 밝아요 ${cl[3] || 0}`,
+      '좋은 점': posL.slice(0, 5).map(([k, n]) => `${k} ${n}`).join(', '), '아쉬운 점': negL.slice(0, 6).map(([k, n]) => `${k} ${n}`).join(', '),
+      '실측 사이즈': G.size || '', '원산지': G.origin || '', '소재': G.material || '', '대표 이미지': G.img || '',
+    };
+    const colorRows = [];
+    Object.keys(allBy).forEach(c => Object.keys(allBy[c]).sort().forEach(m => colorRows.push([ymd, ID, G.market || '', G.name || '', c, m, allBy[c][m]])));
+    return { v: 1, summary, colorRows };
+  };
+  xl.querySelector('[data-a=gs]').onclick = async () => {
+    const m = xl.querySelector('[data-gsmsg]');
+    const u = gsUrl();
+    if (!u) { xl.querySelector('[data-gsset]').open = true; m.style.color = '#b0412e'; m.textContent = '먼저 아래에 구글 시트 연결 주소를 넣어 주세요.'; return; }
+    m.style.color = '#666'; m.textContent = '저장하는 중…';
+    const body = JSON.stringify(sheetPayload());
+    try {
+      const r = await fetch(u, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' } });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || '실패');
+      m.style.color = '#1e7d45'; m.textContent = `저장했어요 (${j.mode === 'update' ? '같은 날 기록 덮어씀' : '새 줄 추가'})`;
+    } catch (e) {
+      try { await fetch(u, { method: 'POST', body, mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' } }); m.style.color = '#1e7d45'; m.textContent = '저장 요청을 보냈어요. 시트에서 확인해 주세요.'; }
+      catch (e2) { m.style.color = '#b0412e'; m.textContent = '저장에 실패했어요. 연결 주소를 확인해 주세요.'; }
+    }
+  };
+
   render();
   fillRow(true);
 })();
