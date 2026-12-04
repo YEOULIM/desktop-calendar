@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.2';
+  const VER = '1.3';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -618,21 +618,19 @@
     Object.keys(allBy).forEach(c => Object.keys(allBy[c]).sort().forEach(m => colorRows.push([ymd, ID, G.market || '', G.name || '', c, m, allBy[c][m]])));
     return { v: 1, summary, colorRows };
   };
-  xl.querySelector('[data-a=gs]').onclick = async () => {
+  // 본인 구글 로그인 상태의 작은 창으로 보내서 저장 (웹앱 접근 권한 '나만'에서도 동작)
+  xl.querySelector('[data-a=gs]').onclick = () => {
     const m = xl.querySelector('[data-gsmsg]');
     const u = gsUrl();
     if (!u) { xl.querySelector('[data-gsset]').open = true; m.style.color = '#b0412e'; m.textContent = '먼저 아래에 구글 시트 연결 주소를 넣어 주세요.'; return; }
-    m.style.color = '#666'; m.textContent = '저장하는 중…';
-    const body = JSON.stringify(sheetPayload());
-    try {
-      const r = await fetch(u, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=utf-8' } });
-      const j = await r.json();
-      if (!j.ok) throw new Error(j.error || '실패');
-      m.style.color = '#1e7d45'; m.textContent = `저장했어요 (${j.mode === 'update' ? '같은 날 기록 덮어씀' : '새 줄 추가'})`;
-    } catch (e) {
-      try { await fetch(u, { method: 'POST', body, mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' } }); m.style.color = '#1e7d45'; m.textContent = '저장 요청을 보냈어요. 시트에서 확인해 주세요.'; }
-      catch (e2) { m.style.color = '#b0412e'; m.textContent = '저장에 실패했어요. 연결 주소를 확인해 주세요.'; }
-    }
+    const w = window.open('', 'ylr_gs', 'width=480,height=380');
+    if (!w) { m.style.color = '#b0412e'; m.textContent = '팝업이 막혔어요. 주소창 오른쪽에서 이 사이트 팝업을 허용한 뒤 다시 눌러 주세요.'; return; }
+    try { w.document.title = '저장 중…'; w.document.body.innerHTML = '<p style="font:15px sans-serif;padding:28px;text-align:center">구글 시트에 저장하는 중…</p>'; } catch (e) {}
+    const f = document.createElement('form');
+    f.method = 'POST'; f.action = u; f.target = 'ylr_gs'; f.acceptCharset = 'UTF-8'; f.style.display = 'none';
+    const i = document.createElement('input'); i.type = 'hidden'; i.name = 'payload'; i.value = JSON.stringify(sheetPayload());
+    f.appendChild(i); document.body.appendChild(f); f.submit(); f.remove();
+    m.style.color = '#1e7d45'; m.textContent = '작은 창에 저장 결과가 떠요.';
   };
 
   render();
