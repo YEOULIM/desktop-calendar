@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
-(async () => {
-  const VER = '2.0';
+window.__ylrMain = async () => {
+  const VER = '2.1';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -30,8 +30,8 @@
   const unpack = (a) => ({ sno: a[0], created_at: a[1], goods_option: a[2], eval: a[3], size_rate: a[4], color_rate: a[5], height: a[6], weight: a[7], imgN: a[8], contents: a[9] });
   const unpackS = (a, i) => ({ sno: i + 1, created_at: a[0] + 'T00:00:00', goods_option: a[1] || [], eval: a[2], size_rate: a[3], color_rate: a[4], height: a[5] || null, weight: a[6] || null, imgN: 0, contents: '', kp: a[7] || [], kn: a[8] || [] });
   const setCarry = (obj) => { try { window.name = 'YLR:' + JSON.stringify({ ...obj, gs: gsUrl() }); } catch (e) {} };
-  const saveCache = (G, R) => {
-    const obj = { id: ID, G, at: Date.now(), data: R.map(pack) };
+  const saveCache = (G, R, at) => {
+    const obj = { id: ID, G, at: at || Date.now(), data: R.map(pack) };
     setCarry(obj);
     const s = JSON.stringify(obj);
     const keys = () => { const k = []; try { for (let i = 0; i < localStorage.length; i++) { const n = localStorage.key(i); if (n && n.startsWith('ylr_cache_')) k.push(n); } } catch (e) {} return k; };
@@ -51,7 +51,9 @@
   /* ---------- 상품 페이지에서 상품 정보 읽기 ---------- */
   const scrapeGoods = () => {
     const txt = document.body.innerText;
-    const metas = (p) => [...document.querySelectorAll(`meta[property="${p}"]`)].map(m => m.content || '');
+    const urls = [...document.querySelectorAll('meta[property="og:url"]')].map(m => m.content || '');
+    const fresh = !urls.length || urls.some(u => u.includes('/goods/' + ID));
+    const metas = (p) => fresh ? [...document.querySelectorAll(`meta[property="${p}"]`)].map(m => m.content || '') : [];
     const titles = metas('og:title').map(s => s.replace(/\s*-\s*에이블리.*$/, '').trim());
     const name = titles[0] || '';
     const full = titles[titles.length - 1] || '';
@@ -211,7 +213,7 @@
     cachedAt = VIEW.at || null;
   } else {
     const c = loadCache(); cachedAt = c && c.at;
-    saveCache(G, R0); // 상품 페이지 쪽에도 보관
+    saveCache(G, R0, cachedAt); // 상품 페이지 쪽에도 보관 (분석 시각은 그대로)
   }
 
   if (G.market && G.name && G.name.startsWith(G.market + ' ')) G.name = G.name.slice(G.market.length + 1);
@@ -289,6 +291,8 @@
   document.getElementById(PID)?.remove();
   const box = document.createElement('div');
   box.id = PID;
+  box.dataset.id = ID;
+  box.dataset.at = String(cachedAt || Date.now());
   if (VIEW && VIEW.mount) { box.className = 'inl'; VIEW.mount.appendChild(box); } else document.body.appendChild(box);
   const st = document.createElement('style');
   st.textContent = `#${PID}{position:fixed;top:0;right:0;width:min(700px,100vw);height:100vh;overflow:auto;z-index:2147483646;background:#fbfaf8;color:#222;font:15px/1.6 -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:-8px 0 30px rgba(0,0,0,.18);border-left:1px solid #e5e1da;text-align:left}
@@ -391,7 +395,7 @@
       const got = await collect(G, true);
       box.style.display = '';
       if (!got) return;
-      prepare(got); saveCache(G, R); cachedAt = null;
+      prepare(got); saveCache(G, R); cachedAt = null; box.dataset.at = String(Date.now());
       state.from = months[0]; state.to = months[months.length - 1];
       render(); fillRow(true);
     } else {
@@ -805,4 +809,23 @@
 
   render();
   fillRow(true);
-})();
+};
+
+/* 상품이 바뀌었는데 이전 상품 패널이 남아 있는 문제 방지
+   - 에이블리 안에서 다른 상품으로 이동하면(주소의 상품번호가 바뀌면) 패널을 닫음
+   - 뒤로가기로 돌아온 페이지에 예전 패널이 남아 있고, 그사이 같은 상품을 새로 분석했으면 새 결과로 다시 그림 */
+if (!window.__ylrWatch) {
+  window.__ylrWatch = true;
+  const check = () => {
+    const p = document.getElementById('ylr-panel');
+    if (!p || p.classList.contains('inl')) return;
+    const id = (location.pathname.match(/goods\/(\d+)/) || [])[1];
+    if (id !== p.dataset.id) { p.remove(); return; }
+    let c = null; try { if (window.name.startsWith('YLR:')) c = JSON.parse(window.name.slice(4)); } catch (e) {}
+    if (c && c.id === id && Array.isArray(c.data) && +c.at > +(p.dataset.at || 0)) { p.remove(); window.__ylrMain(); }
+  };
+  window.addEventListener('pageshow', check);
+  window.addEventListener('popstate', () => setTimeout(check, 300));
+  setInterval(check, 1000);
+}
+window.__ylrMain();
