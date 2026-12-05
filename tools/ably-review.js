@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.2.2';
+  const VER = '3.3';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -147,26 +147,60 @@ const ylrRun = async (OPT) => {
 
   /* ---------- 리뷰 수집 (m.a-bly.com 리뷰 페이지) ---------- */
   const S = window.__ylr = window.__ylr || { data: new Map(), hooked: false };
-  const collect = async (G, cont) => {
+  /* 리뷰 수집
+     - 이미 모은 리뷰(seed)는 버리지 않고 합침 → 다시 모아도 개수가 줄지 않음
+     - 최신순 첫 페이지에서 이미 아는 리뷰가 나오면(=새 리뷰는 다 받음), 다음 페이지 요청을
+       '이미 모은 가장 오래된 리뷰 다음'으로 바꿔서 이어 받음 → 처음부터 다시 내려가지 않음
+     - 에이블리 응답이 느리거나 오류면 더 기다림 */
+  const collect = async (G, seed) => {
     const RE = new RegExp('/goods/' + ID + '/reviews/\\?');
-    const take = (u, j) => {
-      try {
-        const ord = new URL(u, location.href).searchParams.get('order');
-        if (ord === 'LATEST' && j && Array.isArray(j.reviews)) j.reviews.forEach(r => S.data.set(r.sno, r));
-      } catch (e) {}
-    };
-    if (!S.hooked) {
-      S.hooked = true;
+    S.id = ID;
+    if (S.forId !== ID) { S.data = new Map(); S.forId = ID; S.sorted = false; }
+    (seed || []).forEach(r => { if (!S.data.has(r.sno)) S.data.set(r.sno, { ...r, goods_sno: r.goods_sno || +ID, _seed: true }); });
+    const seeds = [...S.data.values()].filter(r => r._seed);
+    const oldest = seeds.length ? seeds.reduce((a, r) => (r.created_at < a.created_at ? r : a)) : null;
+    S.seedN = seeds.length; S.jumpTo = null; S.jumped = false; S.err = 0; S.done = false;
+    S.oldestSno = oldest ? oldest.sno : null;
+    if (S.hookV !== 2) {
+      S.hookV = 2; S.hooked = true;
+      const take = (u, j) => {
+        try {
+          const ord = new URL(u, location.href).searchParams.get('order');
+          if (ord !== 'LATEST' || !j || !Array.isArray(j.reviews)) return;
+          let known = false;
+          j.reviews.forEach(r => { const o = S.data.get(r.sno); if (o && o._seed) known = true; S.data.set(r.sno, r); });
+          if (!j.reviews.length) S.done = true; // 마지막 페이지
+          // 새 리뷰를 다 받고 이미 아는 구간에 들어옴 → 이어받기 지점으로 건너뛰기
+          if (known && S.oldestSno && !S.jumped) { S.jumped = true; S.jumpTo = S.oldestSno; }
+        } catch (e) {}
+      };
+      const fix = (u) => {
+        if (S.jumpTo && RE.test(u) && /[?&]last_sno=/.test(u)) { const v = S.jumpTo; S.jumpTo = null; return u.replace(/([?&]last_sno=)[^&]*/, '$1' + v); }
+        return u;
+      };
       const of = window.fetch;
       window.fetch = async function (...a) {
-        const r = await of.apply(this, a);
-        try { const u = (a[0] && a[0].url) || String(a[0]); if (RE.test(u)) r.clone().json().then(j => take(u, j)).catch(() => {}); } catch (e) {}
-        return r;
+        try {
+          const u0 = (a[0] && a[0].url) || String(a[0]);
+          if (RE.test(u0)) {
+            const u1 = fix(u0);
+            if (u1 !== u0) a[0] = typeof a[0] === 'string' || a[0] instanceof URL ? u1 : new Request(u1, a[0]);
+            const r = await of.apply(this, a);
+            if (!r.ok) S.err++;
+            r.clone().json().then(j => take(u1, j)).catch(() => {});
+            return r;
+          }
+        } catch (e) {}
+        return of.apply(this, a);
       };
       const XO = XMLHttpRequest.prototype.open;
       XMLHttpRequest.prototype.open = function (m, u) {
-        if (RE.test(String(u))) this.addEventListener('load', () => { try { take(String(u), JSON.parse(this.responseText)); } catch (e) {} });
-        return XO.apply(this, arguments);
+        const args = [...arguments];
+        if (RE.test(String(u))) {
+          const u1 = fix(String(u)); args[1] = u1;
+          this.addEventListener('load', () => { if (this.status >= 400) S.err++; try { take(u1, JSON.parse(this.responseText)); } catch (e) {} });
+        }
+        return XO.apply(this, args);
       };
     }
     const SORTS = ['추천순', '좋아요순', '최신순'];
@@ -180,24 +214,30 @@ const ylrRun = async (OPT) => {
       if (!o) { document.body.click(); return false; }
       o.click(); await sleep(900); return true;
     };
-    if (!cont || !S.data.size) {
+    const fresh = () => [...S.data.values()].filter(r => !r._seed).length;
+    const fmt = (n) => (+n || 0).toLocaleString('ko-KR');
+    if (!S.sorted) {
+      // 최신순으로 처음부터 받기 시작 (새 리뷰 확인 → 이어받기 지점으로 건너뜀)
       toast('리뷰를 최신순으로 불러오는 중이에요…');
       window.scrollTo(0, 0); await sleep(300);
+      const before = fresh();
       const c0 = curSort();
       if (c0 && c0.textContent.trim() === '최신순') await pick('추천순');
       if (!(await pick('최신순'))) { await sleep(800); await pick('최신순'); }
-      for (let i = 0; i < 12 && !S.data.size; i++) await sleep(300);
-      if (!S.data.size) { toast('최신순 리뷰를 불러오지 못했어요. 정렬을 「최신순」으로 직접 바꾼 뒤 다시 눌러주세요.', 6000); return null; }
+      for (let i = 0; i < 15 && fresh() === before; i++) await sleep(300);
+      if (fresh() === before && !S.data.size) { toast('최신순 리뷰를 불러오지 못했어요. 정렬을 「최신순」으로 직접 바꾼 뒤 다시 눌러주세요.', 6000); return null; }
+      S.sorted = true;
     }
     let last = S.data.size, stall = 0;
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 3000; i++) {
       if (stall && stall % 3 === 0) { window.scrollBy(0, -900); await sleep(300); }
       window.scrollTo(0, document.documentElement.scrollHeight);
-      await sleep(700);
+      await sleep(S.err ? 1500 : 700);
       const n = S.data.size;
-      toast(`리뷰 불러오는 중… ${n}${G.reviewCount ? ' / ' + G.reviewCount : ''}개${stall > 4 ? '\n(에이블리 응답 기다리는 중)' : ''}`);
+      toast(`리뷰 불러오는 중… ${fmt(n)}${G.reviewCount ? ' / ' + fmt(G.reviewCount) : ''}개${S.jumped ? '\n(이미 모은 리뷰 다음부터 이어받는 중)' : ''}${stall > 6 ? '\n(에이블리 응답 기다리는 중)' : ''}`);
       if (G.reviewCount && n >= G.reviewCount) break;
-      const limit = G.reviewCount && n < G.reviewCount ? 45 : 14;
+      if (S.done && stall > 3) break;
+      const limit = G.reviewCount && n < G.reviewCount ? 70 : 14; // 총 개수보다 적으면 1분 가까이 기다림
       if (n === last) { if (++stall > limit) break; } else { stall = 0; last = n; }
     }
     document.getElementById('ylr-toast')?.remove();
@@ -214,10 +254,10 @@ const ylrRun = async (OPT) => {
     const fresh = c && Date.now() - (c.at || 0) < 6 * 3600e3 && (!G.reviewCount || c.data.length >= G.reviewCount);
     if (fresh) { R0 = c.data.map(unpack); cachedAt = c.at; setCarry({ ...c, G: { ...c.G, ...G } }); }
     else {
-      const got = await collect(G, false);
+      const got = await collect(G, c ? c.data.map(unpack) : []);
       if (!got) return;
       R0 = got;
-      if (R0[0] && R0[0].goods_name) G.gname = R0[0].goods_name;
+      { const g1 = R0.find(r => r.goods_name); if (g1) G.gname = g1.goods_name; }
       saveCache(G, R0);
     }
     if (G.gname) G.name = G.gname;
@@ -416,7 +456,7 @@ const ylrRun = async (OPT) => {
   const refresh = async () => {
     if (onM && isReviews) {
       box.style.display = 'none';
-      const got = await collect(G, true);
+      const got = await collect(G, R);
       box.style.display = '';
       if (!got) return;
       prepare(got); saveCache(G, R); cachedAt = null; box.dataset.at = String(Date.now());
