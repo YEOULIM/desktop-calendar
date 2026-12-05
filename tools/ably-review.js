@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.9.1';
+  const VER = '2.0';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -12,11 +12,13 @@
     t.textContent = msg;
     if (ms) setTimeout(() => t.remove(), ms);
   };
-  if (!gm || !/a-bly\.com$/.test(H)) { toast('에이블리 상품 페이지에서 눌러주세요.', 3000); return; }
-  const ID = gm[1];
-  const isReviews = /\/reviews/.test(P);
-  const onM = H === 'm.a-bly.com';
-  const onGoods = !isReviews && !onM; // mobile.a-bly.com 상품 상세
+  // 보기 모드: 시즌 캘린더 등에서 저장된 분석을 열 때 (window.__YLR_VIEW = {id, G, at, rows, mount})
+  const VIEW = window.__YLR_VIEW || null; window.__YLR_VIEW = null;
+  if (!VIEW && (!gm || !/a-bly\.com$/.test(H))) { toast('에이블리 상품 페이지에서 눌러주세요.', 3000); return; }
+  const ID = VIEW ? String(VIEW.id) : gm[1];
+  const isReviews = !VIEW && /\/reviews/.test(P);
+  const onM = !VIEW && H === 'm.a-bly.com';
+  const onGoods = !VIEW && !isReviews && !onM; // mobile.a-bly.com 상품 상세
 
   /* ---------- 저장소 ---------- */
   const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -26,6 +28,7 @@
   const gsUrl = () => LS('ylr_gs_url') || '';
   const pack = (r) => [r.sno, r.created_at, r.goods_option || [], r.eval, r.size_rate, r.color_rate, r.height, r.weight, r.imgN ?? (r.images || []).length, r.contents || ''];
   const unpack = (a) => ({ sno: a[0], created_at: a[1], goods_option: a[2], eval: a[3], size_rate: a[4], color_rate: a[5], height: a[6], weight: a[7], imgN: a[8], contents: a[9] });
+  const unpackS = (a, i) => ({ sno: i + 1, created_at: a[0] + 'T00:00:00', goods_option: a[1] || [], eval: a[2], size_rate: a[3], color_rate: a[4], height: a[5] || null, weight: a[6] || null, imgN: 0, contents: '', kp: a[7] || [], kn: a[8] || [] });
   const setCarry = (obj) => { try { window.name = 'YLR:' + JSON.stringify({ ...obj, gs: gsUrl() }); } catch (e) {} };
   const saveCache = (G, R) => {
     const obj = { id: ID, G, at: Date.now(), data: R.map(pack) };
@@ -115,7 +118,8 @@
   };
 
   let G, R0;
-  if (!onM || !isReviews) {
+  if (VIEW) { G = { ...(VIEW.G || {}), id: ID }; R0 = (VIEW.rows || []).map(unpackS); }
+  else if (!onM || !isReviews) {
     if (onGoods) {
       let fresh = {};
       try { fresh = scrapeGoods(); } catch (e) {}
@@ -203,6 +207,8 @@
       if (!G.name && R0[0]) G.name = R0[0].goods_name;
       saveCache(G, R0);
     }
+  } else if (VIEW) {
+    cachedAt = VIEW.at || null;
   } else {
     const c = loadCache(); cachedAt = c && c.at;
     saveCache(G, R0); // 상품 페이지 쪽에도 보관
@@ -250,7 +256,7 @@
   let R = [], levels = 1, months = [], optLevel = 0;
   const prepare = (list) => {
     R = list.slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1);
-    R.forEach(r => { r._pos = hits(r, POS); r._neg = hits(r, NEG); r._m = r.created_at.slice(0, 7); r._d = r.created_at.slice(0, 10); r._flat = (r.contents || '').replace(/\s+/g, '').toLowerCase(); });
+    R.forEach(r => { r._pos = r.kp ? r.kp.map(i => (POS[i] || [''])[0]).filter(Boolean) : hits(r, POS); r._neg = r.kn ? r.kn.map(i => (NEG[i] || [''])[0]).filter(Boolean) : hits(r, NEG); r._m = r.created_at.slice(0, 7); r._d = r.created_at.slice(0, 10); r._flat = (r.contents || '').replace(/\s+/g, '').toLowerCase(); });
     levels = Math.max(1, ...R.map(r => (r.goods_option || []).length));
     months = [...new Set(R.map(r => r._m))].sort();
   };
@@ -283,10 +289,12 @@
   document.getElementById(PID)?.remove();
   const box = document.createElement('div');
   box.id = PID;
-  document.body.appendChild(box);
+  if (VIEW && VIEW.mount) { box.className = 'inl'; VIEW.mount.appendChild(box); } else document.body.appendChild(box);
   const st = document.createElement('style');
   st.textContent = `#${PID}{position:fixed;top:0;right:0;width:min(700px,100vw);height:100vh;overflow:auto;z-index:2147483646;background:#fbfaf8;color:#222;font:15px/1.6 -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:-8px 0 30px rgba(0,0,0,.18);border-left:1px solid #e5e1da;text-align:left}
 #${PID} *{box-sizing:border-box;font-family:inherit}
+#${PID}.inl{position:static;width:100%;height:auto;overflow:visible;z-index:auto;box-shadow:none;border:1px solid #e5e1da;border-radius:12px;color:#222}
+#${PID}.inl .hd{border-radius:12px 12px 0 0}
 #${PID} .hd{position:sticky;top:0;background:#fbfaf8;border-bottom:1px solid #e5e1da;padding:12px 18px;display:flex;align-items:center;gap:10px;z-index:2}
 #${PID} .hd b{font-size:18px;flex:1}
 #${PID} .x{border:0;background:#eee;border-radius:8px;width:36px;height:36px;cursor:pointer;font-size:18px}
@@ -514,9 +522,9 @@
     <div title="${drop[0] ? `${ym(ms[ms.indexOf(drop[0]) - 1])} 하루 ${rate[ms[ms.indexOf(drop[0]) - 1]].r.toFixed(1)}개 → ${ym(drop[0])} 하루 ${rate[drop[0]].r.toFixed(1)}개. 리뷰는 구매 1~2주 뒤에 달려서 실제 판매 감소는 조금 더 일찍 시작돼요.` : '뚜렷하게 떨어진 달이 없어요'}"><span>급감 시작</span><em>${drop[0] && drop[1] < 0 ? `${ym(drop[0])}<small class="sub dn">▼${Math.round(-drop[1] * 100)}%</small>` : '-'}</em></div>
     <div class="order"><span>발주 마감</span><em>${orderBy ? `${orderBy.getFullYear() % 100}.${String(orderBy.getMonth() + 1).padStart(2, '0')}.${String(orderBy.getDate()).padStart(2, '0')}` : '-'}</em><small>${orderBy ? `피크 ${md(W[pw].s)} 주 → 판매 하락 추정 ${md(saleDrop)} − 리드타임 ${lead}일` : '선택 기간 안에서 피크 뒤 하락이 아직 안 보여요'}</small></div>
   </div>
-  ${G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more" style="margin-top:8px;display:block">이어서 불러오기</button></div>` : ''}
-  <div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button></div>
-  ${!G.price && !G.buying ? '<div class="note">상품 상세 페이지에서 버튼을 누르고 오면 판매가·구매중·소재·실측도 자동으로 채워져요.</div>' : ''}
+  ${!VIEW && G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more" style="margin-top:8px;display:block">이어서 불러오기</button></div>` : ''}
+  ${VIEW ? `<div class="info"><span>${cachedAt ? new Date(cachedAt).toLocaleDateString('ko-KR') + ' 분석 기준' : ''}</span><a class="btn s" href="https://mobile.a-bly.com/goods/${ID}" target="_blank" rel="noopener" style="text-decoration:none">에이블리에서 열기</a></div>` : `<div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button></div>`}
+  ${!VIEW && !G.price && !G.buying ? '<div class="note">상품 상세 페이지에서 버튼을 누르고 오면 판매가·구매중·소재·실측도 자동으로 채워져요.</div>' : ''}
 </section>
 <section>
   <h4>기간 · 옵션 기준</h4>
@@ -563,9 +571,9 @@
   <div class="note">키워드는 리뷰 본문에서 자동으로 찾은 참고용 집계예요.</div>
 </section>
 <section id="ylr-rv">
-  <div class="row"><h4 style="margin:0;flex:1">리뷰 본문</h4><button class="btn ${state.rvOpen ? 's' : 'p'}" data-a="rv">${state.rvOpen ? '접기' : `리뷰 본문 보기 (${fmt(RR.length)}개)`}</button></div>
-  ${state.rvOpen ? `<div class="row" style="margin-top:10px">
-    <input type="search" class="q" data-k="q" placeholder="본문 검색 (예: 털빠짐 — 띄어쓰기 상관없이)" value="${esc(state.q)}">
+  <div class="row"><h4 style="margin:0;flex:1">리뷰 본문</h4><button class="btn ${state.rvOpen ? 's' : 'p'}" data-a="rv">${state.rvOpen ? '접기' : `${VIEW ? '리뷰 목록 보기' : '리뷰 본문 보기'} (${fmt(RR.length)}개)`}</button></div>
+  ${state.rvOpen ? `${VIEW ? '<div class="note">저장한 기록에는 리뷰 본문이 없어서 날짜·옵션·평가·키워드만 보여요.</div>' : ''}<div class="row" style="margin-top:10px">
+    ${VIEW ? '' : `<input type="search" class="q" data-k="q" placeholder="본문 검색 (예: 털빠짐 — 띄어쓰기 상관없이)" value="${esc(state.q)}">`}
     <select data-k="color"><option value="">전체 컬러</option>${colors.map(c => `<option ${state.color === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <select data-k="mode"><option value="all">전체 리뷰</option><option value="neg" ${state.mode === 'neg' ? 'selected' : ''}>아쉬운 리뷰만</option></select>
     ${state.kw ? `<span class="chip on" data-kw="${esc(state.kw)}">${esc(state.kw)} ✕</span>` : ''}
@@ -619,7 +627,7 @@
       render(); if (state.kw) $('#ylr-rv')?.scrollIntoView({ block: 'start' });
     });
     $('[data-a=rv]').onclick = () => { state.rvOpen = !state.rvOpen; state.shown = 60; render(); if (state.rvOpen) $('#ylr-rv')?.scrollIntoView({ block: 'start' }); };
-    $('[data-a=refresh]').onclick = refresh;
+    const rf = $('[data-a=refresh]'); if (rf) rf.onclick = refresh;
     const more = $('[data-a=more]'); if (more) more.onclick = refresh;
     const q = $('[data-k=q]');
     if (q) { let tm; q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { state.q = q.value; state.shown = 60; renderList(); }, 180); }; }
@@ -673,6 +681,7 @@
   <div class="fg"></div>
   <div class="row" style="margin-top:10px"><button class="btn p" data-a="copy">행 복사하기</button><button class="btn s" data-a="csv">리뷰 CSV 받기</button><span class="ok" data-cpmsg style="color:#3d7a3d"></span></div>
   <div class="note">엑셀 「경쟁사분석」 시트의 A열, 위에 적은 행 번호 칸을 클릭하고 Ctrl+V 하세요. L·M·O열 계산식은 그 행 번호에 맞춰 함께 들어가요.</div>`;
+  if (VIEW) { xl.querySelector('[data-a=gs]').parentElement.remove(); xl.querySelector('[data-gsset]').remove(); xl.querySelector('h4').textContent = '엑셀 행 · CSV'; }
   const fg = xl.querySelector('.fg');
   COLS.forEach(([c, label]) => {
     const multi = ['T', 'U', 'V', 'W'].includes(c);
@@ -747,8 +756,8 @@
 
   /* 구글 시트 저장: 본문 제외, 요약 1행 + 컬러×월 리뷰 수 */
   const gsIn = xl.querySelector('[data-f=gs]');
-  gsIn.value = gsUrl();
-  xl.querySelector('[data-a=gssave]').onclick = () => {
+  if (gsIn) gsIn.value = gsUrl();
+  if (!VIEW) xl.querySelector('[data-a=gssave]').onclick = () => {
     const u = gsIn.value.trim();
     const m = xl.querySelector('[data-gsmsg]');
     if (u && !/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) { m.style.color = '#b0412e'; m.textContent = 'Apps Script 웹앱 주소(https://script.google.com/…/exec)를 넣어 주세요.'; return; }
@@ -773,10 +782,14 @@
     };
     const colorRows = [];
     Object.keys(allBy).forEach(c => Object.keys(allBy[c]).sort().forEach(m => colorRows.push([ymd, ID, G.market || '', G.name || '', c, m, allBy[c][m]])));
-    return { v: 1, summary, colorRows };
+    // 나중에 같은 패널로 다시 보기 위한 압축 데이터 (본문·작성자 없음)
+    const idxOf = (list, k) => list.findIndex(p => p[0] === k);
+    const { at: _a, ...g } = G;
+    const data = { id: ID, G: g, at: cachedAt || Date.now(), rows: R.map(r => [r._d, r.goods_option || [], r.eval, r.size_rate, r.color_rate, r.height || 0, r.weight || 0, r._pos.map(k => idxOf(POS, k)).filter(i => i >= 0), r._neg.map(k => idxOf(NEG, k)).filter(i => i >= 0)]) };
+    return { v: 2, summary, colorRows, data };
   };
   // 본인 구글 로그인 상태의 작은 창으로 보내서 저장 (웹앱 접근 권한 '나만'에서도 동작)
-  xl.querySelector('[data-a=gs]').onclick = () => {
+  if (!VIEW) xl.querySelector('[data-a=gs]').onclick = () => {
     const m = xl.querySelector('[data-gsmsg]');
     const u = gsUrl();
     if (!u) { xl.querySelector('[data-gsset]').open = true; m.style.color = '#b0412e'; m.textContent = '먼저 아래에 구글 시트 연결 주소를 넣어 주세요.'; return; }
