@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.8';
+  const VER = '1.8.1';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -470,9 +470,16 @@
       g += `<polyline fill="none" stroke="#2f3a1a" stroke-width="2" points="${W.map((w, i) => `${x(i) + bw / 2},${y(w.sm)}`).join(' ')}"/>`;
       let lastM = -1;
       W.forEach((w, i) => { const m = w.s.getMonth(); if (m !== lastM) { lastM = m; g += `<text x="${x(i) + 1}" y="${VH - 7}" font-size="11" fill="#7a6f62">${String(w.s.getFullYear()).slice(2)}.${String(m + 1).padStart(2, '0')}</text>`; } });
-      const mark = (d, color, label, dash) => { if (!d) return; const xx = xd(d); if (xx < L - 1 || xx > VW - Rt + 1) return; g += `<line x1="${xx}" x2="${xx}" y1="${T - 4}" y2="${VH - B}" stroke="${color}" stroke-width="2" ${dash ? 'stroke-dasharray="4 3"' : ''}/><text x="${Math.min(VW - Rt - 2, xx + 3)}" y="${T + 6}" font-size="11" font-weight="700" fill="${color}" text-anchor="${xx > VW - 90 ? 'end' : 'start'}">${label}</text>`; };
-      mark(orderBy, '#b0412e', '발주 마감');
-      mark(saleDrop, '#c07a1c', '판매 하락', true);
+      // 발주 마감 글씨는 선 왼쪽, 판매 하락 글씨는 선 오른쪽 + 한 줄 아래 (겹치지 않게)
+      const mark = (d, color, label, dash, side, row) => {
+        if (!d) return; const xx = xd(d); if (xx < L - 1 || xx > VW - Rt + 1) return;
+        let anchor = side, tx = side === 'end' ? xx - 4 : xx + 4;
+        if (side === 'end' && xx < L + 60) { anchor = 'start'; tx = xx + 4; }
+        if (side === 'start' && xx > VW - 70) { anchor = 'end'; tx = xx - 4; }
+        g += `<line x1="${xx}" x2="${xx}" y1="${T - 4}" y2="${VH - B}" stroke="${color}" stroke-width="2" ${dash ? 'stroke-dasharray="4 3"' : ''}/><text x="${tx}" y="${T + 6 + row * 14}" font-size="11" font-weight="700" fill="${color}" text-anchor="${anchor}" paint-order="stroke" stroke="#fff" stroke-width="3">${label}</text>`;
+      };
+      mark(orderBy, '#b0412e', '발주 마감', false, 'end', 0);
+      mark(saleDrop, '#c07a1c', '판매 하락', true, 'start', 1);
       return `<svg viewBox="0 0 ${VW} ${VH}" width="100%" style="display:block;background:#fff;border:1px solid #ece8e1;border-radius:10px">${g}</svg>`;
     })();
     STATS = { RR, colors, by, posL, negL, sz, cl, ev };
