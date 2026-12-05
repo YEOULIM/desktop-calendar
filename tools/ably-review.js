@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.4';
+  const VER = '1.5';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -298,10 +298,12 @@
 #${PID} .kp em{font-style:normal;font-size:21px;font-weight:700}
 #${PID} select,#${PID} input[type=text],#${PID} input[type=search],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:14px;color:#222}
 #${PID} .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-#${PID} table{border-collapse:collapse;width:100%;font-size:13px;background:#fff;table-layout:fixed}
+#${PID} table{border-collapse:collapse;width:100%;font-size:15px;background:#fff;table-layout:fixed}
+#${PID} table.sm{font-size:13px}
 #${PID} th,#${PID} td{border:1px solid #ece8e1;padding:3px 3px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:76px}
-#${PID} th:last-child,#${PID} td:last-child{width:48px}
+#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:84px}
+#${PID} th.sum,#${PID} td.sum{width:52px;background:#faf7f2;font-weight:700}
+#${PID} th.pct,#${PID} td.pct{width:52px;color:#6f675e;border-right:2px solid #d9d3ca}
 #${PID} th{background:#f3efe9;font-weight:600}
 #${PID} tr.tt td{font-weight:700;background:#faf7f2}
 #${PID} .bar{display:flex;align-items:center;gap:8px;margin:3px 0}
@@ -416,9 +418,9 @@
 </section>
 <section>
   <h4>월별 × 컬러</h4>
-  <table><tr><th>컬러</th>${ms.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}<th>합계</th></tr>
-  ${colors.map(c => `<tr><td title="${esc(c)}">${esc(c)}</td>${ms.map(m => `<td>${by[c][m] || ''}</td>`).join('')}<td><b>${by[c].t}</b></td></tr>`).join('')}
-  <tr class="tt"><td>합계</td>${ms.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}<td>${RR.length}</td></tr></table>
+  <table class="${ms.length > 11 ? 'sm' : ''}"><tr><th>컬러</th><th class="sum">합계</th><th class="pct">비율</th>${ms.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}</tr>
+  ${colors.map(c => `<tr><td title="${esc(c)}">${esc(c)}</td><td class="sum">${by[c].t}</td><td class="pct">${pct(by[c].t, RR.length)}%</td>${ms.map(m => `<td>${by[c][m] || ''}</td>`).join('')}</tr>`).join('')}
+  <tr class="tt"><td>합계</td><td class="sum">${RR.length}</td><td class="pct">100%</td>${ms.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}</tr></table>
 </section>
 <section>
   <h4>평가 (선택 기간)</h4>
