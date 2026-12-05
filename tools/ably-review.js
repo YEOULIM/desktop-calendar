@@ -6,7 +6,7 @@ window.__ylrMain = async () => {
   try { await ylrRun(); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async () => {
-  const VER = '2.4';
+  const VER = '2.5';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -123,7 +123,7 @@ const ylrRun = async () => {
   };
   const goReviews = (G, msg) => {
     setCarry({ id: ID, G });
-    toast(msg);
+    toast(msg, 4000);
     setTimeout(() => { document.getElementById('ylr-toast')?.remove(); location.href = `https://m.a-bly.com/goods/${ID}/reviews`; }, 1500);
   };
 
@@ -135,15 +135,7 @@ const ylrRun = async () => {
       try { fresh = scrapeGoods(); } catch (e) {}
       const c = loadCache();
       if (c) { G = { ...(c.G || {}), ...fresh, id: ID }; R0 = c.data.map(unpack); }
-      else {
-        const g0 = { id: ID, ...fresh };
-        const w = window.open(`https://m.a-bly.com/goods/${ID}/reviews`, 'ylr_rev_' + ID, 'width=560,height=880');
-        if (!w) { goReviews(g0, '상품 정보를 읽었어요.\n리뷰 페이지로 이동하면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.'); return; }
-        window.__ylrWait = g0; // 결과가 오면 이 상품 정보와 합쳐서 표시
-        setCarry({ id: ID, G: g0 });
-        toast('리뷰 창을 열었어요.\n그 창에서 「리뷰 분석」 버튼을 한 번 더 누르면\n결과가 이 페이지에 바로 떠요.');
-        return;
-      }
+      else { goReviews({ id: ID, ...fresh }, '처음 분석하는 상품이에요.\n리뷰 수집 페이지로 이동하면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.'); return; }
     } else {
       const c = loadCache();
       if (c) { G = { ...(c.G || {}), id: ID }; R0 = c.data.map(unpack); }
@@ -227,14 +219,6 @@ const ylrRun = async () => {
       saveCache(G, R0);
     }
     if (G.gname) G.name = G.gname;
-    let sent = false;
-    try {
-      if (window.opener && !window.opener.closed) {
-        window.opener.postMessage({ type: 'ylr-result', id: ID, G, at: cachedAt || Date.now(), data: R0.map(pack) }, 'https://mobile.a-bly.com');
-        sent = true;
-      }
-    } catch (e) {}
-    if (sent) { toast('분석 결과를 상품 페이지로 보냈어요.\n이 창은 곧 닫혀요.'); setTimeout(() => { try { window.close(); } catch (e) {} }, 1200); }
   } else if (VIEW) {
     cachedAt = VIEW.at || null;
     if (G.gname) G.name = G.gname;
@@ -554,7 +538,7 @@ const ylrRun = async () => {
     <div class="order"><span>발주 마감</span><em>${orderBy ? `${orderBy.getFullYear() % 100}.${String(orderBy.getMonth() + 1).padStart(2, '0')}.${String(orderBy.getDate()).padStart(2, '0')}` : '-'}</em><small>${orderBy ? `피크 ${md(W[pw].s)} 주 → 판매 하락 추정 ${md(saleDrop)} − 리드타임 ${lead}일` : '선택 기간 안에서 피크 뒤 하락이 아직 안 보여요'}</small></div>
   </div>
   ${!VIEW && G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more" style="margin-top:8px;display:block">이어서 불러오기</button></div>` : ''}
-  ${VIEW ? `<div class="info"><span>${cachedAt ? new Date(cachedAt).toLocaleDateString('ko-KR') + ' 분석 기준' : ''}</span><a class="btn s" href="https://mobile.a-bly.com/goods/${ID}" target="_blank" rel="noopener" style="text-decoration:none">에이블리에서 열기</a></div>` : `<div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button></div>`}
+  ${VIEW ? `<div class="info"><span>${cachedAt ? new Date(cachedAt).toLocaleDateString('ko-KR') + ' 분석 기준' : ''}</span><a class="btn s" href="https://mobile.a-bly.com/goods/${ID}" target="_blank" rel="noopener" style="text-decoration:none">에이블리에서 열기</a></div>` : `<div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button>${onM ? `<a class="btn p" href="https://mobile.a-bly.com/goods/${ID}" style="text-decoration:none">상품 페이지로 돌아가기</a><span>돌아가서 북마크를 한 번 누르면 이 결과가 바로 떠요</span>` : ''}</div>`}
   ${!VIEW && !G.price && !G.buying ? '<div class="note">상품 상세 페이지에서 버튼을 누르고 오면 판매가·구매중·소재·실측도 자동으로 채워져요.</div>' : ''}
 </section>
 <section>
@@ -841,26 +825,6 @@ const ylrRun = async () => {
 /* 상품이 바뀌었는데 이전 상품 패널이 남아 있는 문제 방지
    - 에이블리 안에서 다른 상품으로 이동하면(주소의 상품번호가 바뀌면) 패널을 닫음
    - 뒤로가기로 돌아온 페이지에 예전 패널이 남아 있고, 그사이 같은 상품을 새로 분석했으면 새 결과로 다시 그림 */
-if (!window.__ylrMsg) {
-  window.__ylrMsg = true;
-  window.addEventListener('message', (e) => {
-    if (e.origin !== 'https://m.a-bly.com') return;
-    const d = e.data;
-    if (!d || d.type !== 'ylr-result' || !Array.isArray(d.data)) return;
-    const id = (location.pathname.match(/goods\/(\d+)/) || [])[1];
-    if (String(d.id) !== id) return;
-    const w = window.__ylrWait && String(window.__ylrWait.id) === id ? window.__ylrWait : {};
-    // 판매가·구매중·실측 등은 상품 페이지에서 읽은 값, 상품명·리뷰 수는 리뷰 창 값
-    const G = { ...(d.G || {}), ...w, gname: d.G && d.G.gname, reviewCount: (d.G && d.G.reviewCount) || w.reviewCount };
-    const obj = { v: 3, id, G, at: d.at || Date.now(), data: d.data };
-    try { window.name = 'YLR:' + JSON.stringify(obj); } catch (err) {}
-    try { localStorage.setItem('ylr_cache_' + id, JSON.stringify(obj)); } catch (err) {}
-    document.getElementById('ylr-toast')?.remove();
-    document.getElementById('ylr-panel')?.remove();
-    window.__ylrClosed = null;
-    window.__ylrMain();
-  });
-}
 if (!window.__ylrWatch) {
   window.__ylrWatch = true;
   const check = () => {
