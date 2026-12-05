@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.0';
+  const VER = '3.1';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -842,15 +842,32 @@ const ylrCached = (id) => {
   try { const o = JSON.parse(localStorage.getItem('ylr_cache_' + id) || 'null'); if (o && Array.isArray(o.data) && (o.v || 0) >= 3) return o; } catch (e) {}
   return null;
 };
+// 가운데 상품 화면(앱 영역)의 오른쪽 끝 위치
+const ylrAppRight = () => {
+  let el = document.elementFromPoint(innerWidth / 2, 80);
+  if (!el || el.closest('#ylr-panel,#ylr-fab')) return null;
+  while (el.parentElement && el.parentElement !== document.body && el.parentElement.getBoundingClientRect().width < innerWidth * 0.9) el = el.parentElement;
+  const r = el.getBoundingClientRect();
+  return r.width > 200 && r.width < innerWidth * 0.9 ? r.right : null;
+};
+const ylrPlaceFab = (b) => {
+  const right = ylrAppRight();
+  const w = b.offsetWidth || 130;
+  if (right && right + 12 + w < innerWidth - 8) { b.style.left = (right + 12) + 'px'; b.style.right = 'auto'; }
+  else { b.style.left = 'auto'; b.style.right = '12px'; } // 창이 좁으면 화면 오른쪽 끝
+  b.style.top = '72px'; b.style.bottom = 'auto';
+};
 const ylrFab = (show) => {
   let b = document.getElementById('ylr-fab');
   if (!show) { b && b.remove(); return; }
-  if (b) return;
-  b = document.createElement('button');
-  b.id = 'ylr-fab'; b.type = 'button'; b.textContent = '📊 리뷰 분석';
-  b.style.cssText = 'position:fixed;left:16px;bottom:96px;z-index:2147483645;background:#222;color:#fff;border:0;border-radius:999px;padding:11px 16px;font:700 14px -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer';
-  b.onclick = () => { b.remove(); window.__ylrMain(); };
-  document.body.appendChild(b);
+  if (!b) {
+    b = document.createElement('button');
+    b.id = 'ylr-fab'; b.type = 'button'; b.textContent = '📊 리뷰 분석';
+    b.style.cssText = 'position:fixed;top:72px;z-index:2147483645;background:#222;color:#fff;border:0;border-radius:10px;padding:11px 16px;font:700 15px -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer;white-space:nowrap';
+    b.onclick = () => { b.remove(); window.__ylrMain(); };
+    document.body.appendChild(b);
+  }
+  ylrPlaceFab(b);
 };
 if (!window.__ylrWatch) {
   window.__ylrWatch = true;
@@ -876,6 +893,7 @@ if (!window.__ylrWatch) {
   window.__ylrCheck = check;
   window.addEventListener('pageshow', () => { const t = document.getElementById('ylr-toast'); if (t && /이동해요|이동하면/.test(t.textContent)) t.remove(); check(); });
   window.addEventListener('popstate', () => setTimeout(check, 300));
+  window.addEventListener('resize', () => { const b = document.getElementById('ylr-fab'); if (b) ylrPlaceFab(b); });
   setInterval(check, 1000);
 }
 
