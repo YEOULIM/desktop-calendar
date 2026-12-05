@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.3';
+  const VER = '3.4';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -129,6 +129,8 @@ const ylrRun = async (OPT) => {
     setTimeout(() => { document.getElementById('ylr-toast')?.remove(); location.href = `https://m.a-bly.com/goods/${ID}/reviews`; }, 1500);
   };
 
+  // 시즌 캘린더에서 링크로 시작한 분석 (같은 탭 안에서만 유지)
+  const goRec = (() => { if (VIEW) return null; try { const g = JSON.parse(sessionStorage.getItem('ylr_go') || 'null'); return g && String(g.id) === ID && Date.now() - g.t < 20 * 60e3 ? g : null; } catch (e) { return null; } })();
   let G, R0;
   if (VIEW) { G = { ...(VIEW.G || {}), id: ID }; R0 = (VIEW.rows || []).map(unpackS); }
   else if (!onM || !isReviews) {
@@ -136,7 +138,8 @@ const ylrRun = async (OPT) => {
       let fresh = {};
       try { fresh = scrapeGoods(); } catch (e) {}
       const c = loadCache();
-      if (c) { G = { ...(c.G || {}), ...fresh, id: ID }; R0 = c.data.map(unpack); }
+      if (c && !(goRec && Date.now() - (c.at || 0) > 6 * 3600e3)) { G = { ...(c.G || {}), ...fresh, id: ID }; R0 = c.data.map(unpack); }
+      else if (goRec) { goReviews({ ...((c && c.G) || {}), id: ID, ...fresh }, '시즌 캘린더에서 분석을 시작했어요.'); return; }
       else { goReviews({ id: ID, ...fresh }, '처음 분석하는 상품이에요.\n리뷰 수집 페이지로 이동하면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.'); return; }
     } else {
       const c = loadCache();
@@ -892,6 +895,34 @@ const ylrRun = async (OPT) => {
 
   render();
   fillRow(true);
+
+  /* 시즌 캘린더에서 시작한 분석: 다 모은 결과를 구글 시트에 자동 저장 → 시즌 캘린더에 알림 → 탭 닫기 */
+  if (goRec && onGoods && cachedAt && Date.now() - cachedAt < 6 * 3600e3) {
+    try { sessionStorage.removeItem('ylr_go'); } catch (e) {}
+    const tell = (ok) => { try { window.opener && window.opener.postMessage({ type: 'ylr-analyzed', id: ID, ok }, '*'); } catch (e) {} };
+    const u = gsUrl();
+    if (!u) { tell(false); toast('구글 시트 연결 주소가 없어서 저장하지 못했어요.\n시즌 캘린더 설정에 주소를 넣고 다시 눌러 주세요.', 15000); }
+    else {
+      toast('리뷰 분석 완료. 구글 시트에 저장하는 중…', 30000);
+      const fr = document.createElement('iframe');
+      fr.name = 'ylr_gs_if'; fr.title = '구글 시트 저장'; fr.style.cssText = 'position:absolute;width:1px;height:1px;border:0;opacity:0;left:-9999px';
+      document.body.appendChild(fr);
+      await sleep(150);
+      let fired = false;
+      const fin = (ok) => {
+        if (fired) return; fired = true; clearTimeout(tm); tell(ok);
+        if (!ok) { toast('구글 시트 저장 응답이 없어요.\n오른쪽 패널 아래 「구글 시트에 저장」을 직접 눌러 주세요.', 20000); return; }
+        toast('구글 시트에 저장했어요.\n시즌 캘린더로 돌아가요.', 4000);
+        setTimeout(() => { try { window.close(); } catch (e) {} setTimeout(() => toast('저장했어요. 이 탭은 닫아도 돼요.\n시즌 캘린더에 자동으로 추가돼요.', 60000), 600); }, 1500);
+      };
+      const tm = setTimeout(() => fin(false), 30000);
+      fr.onload = () => setTimeout(() => fin(true), 800);
+      const f = document.createElement('form');
+      f.method = 'POST'; f.action = u; f.target = 'ylr_gs_if'; f.acceptCharset = 'UTF-8'; f.style.display = 'none';
+      const i = document.createElement('input'); i.type = 'hidden'; i.name = 'payload'; i.value = JSON.stringify(sheetPayload());
+      f.appendChild(i); document.body.appendChild(f); f.submit(); f.remove();
+    }
+  }
 };
 
 /* 패널 유지 감시
@@ -965,7 +996,16 @@ if (!window.__ylrWatch) {
 if (document.documentElement.dataset.ylrAuto === '1') {
   delete document.documentElement.dataset.ylrAuto;
   const id = (location.pathname.match(/goods\/(\d+)/) || [])[1];
-  if (id) {
+  const goM = location.hostname === 'mobile.a-bly.com' && location.hash.match(/ylrgo=1(?:&gs=([^&]+))?/);
+  if (id && goM) {
+    // 시즌 캘린더에서 연 탭: 연결 주소를 받아 두고, 상품 정보가 뜨면 분석 시작
+    let gs = ''; try { gs = decodeURIComponent(goM[1] || ''); } catch (e) {}
+    try { if (/^https:\/\/script\.google(usercontent)?\.com\//.test(gs)) localStorage.setItem('ylr_gs_url', gs); } catch (e) {}
+    try { sessionStorage.setItem('ylr_go', JSON.stringify({ id, t: Date.now() })); } catch (e) {}
+    const t0 = Date.now();
+    const wait = () => { const ok = /구매하는 중|리뷰\s*[\d,]+/.test(document.body.innerText); if ((ok && Date.now() - t0 > 1200) || Date.now() - t0 > 8000) window.__ylrMain(); else setTimeout(wait, 400); };
+    wait();
+  } else if (id) {
     if (location.hostname === 'm.a-bly.com') {
       let c = null; try { if (window.name.startsWith('YLR:')) c = JSON.parse(window.name.slice(4)); } catch (e) {}
       if (c && c.id === id && c.auto && /\/reviews/.test(location.pathname)) setTimeout(() => window.__ylrMain({ auto: true }), 1200);
