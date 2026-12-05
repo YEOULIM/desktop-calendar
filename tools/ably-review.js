@@ -1,12 +1,12 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (() => {
-window.__ylrMain = async () => {
+window.__ylrMain = async (opts) => {
   if (window.__ylrBusy) return;
   window.__ylrBusy = true;
-  try { await ylrRun(); } finally { window.__ylrBusy = false; }
+  try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
-const ylrRun = async () => {
-  const VER = '2.5';
+const ylrRun = async (OPT) => {
+  const VER = '3.0';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -122,7 +122,9 @@ const ylrRun = async () => {
     return g;
   };
   const goReviews = (G, msg) => {
-    setCarry({ id: ID, G });
+    const auto = document.documentElement.dataset.ylrUs === '1';
+    setCarry({ id: ID, G, auto });
+    if (auto) msg = '리뷰를 모으러 잠깐 이동해요.\n다 모으면 이 상품 페이지로 자동으로 돌아와요.';
     toast(msg, 4000);
     setTimeout(() => { document.getElementById('ylr-toast')?.remove(); location.href = `https://m.a-bly.com/goods/${ID}/reviews`; }, 1500);
   };
@@ -219,6 +221,14 @@ const ylrRun = async () => {
       saveCache(G, R0);
     }
     if (G.gname) G.name = G.gname;
+    // 자동 모드(확장): 다 모았으면 상품 페이지로 자동 복귀 → 거기서 패널이 자동으로 뜸
+    if (OPT.auto) {
+      toast('리뷰를 다 모았어요.\n상품 페이지로 돌아가요.', 3000);
+      setTimeout(() => {
+        const back = `https://mobile.a-bly.com/goods/${ID}`;
+        location.replace(back); // 수집 페이지는 방문 기록에서 빼서, 뒤로가기가 꼬이지 않게
+      }, 1000);
+    }
   } else if (VIEW) {
     cachedAt = VIEW.at || null;
     if (G.gname) G.name = G.gname;
@@ -822,9 +832,26 @@ const ylrRun = async () => {
   fillRow(true);
 };
 
-/* 상품이 바뀌었는데 이전 상품 패널이 남아 있는 문제 방지
-   - 에이블리 안에서 다른 상품으로 이동하면(주소의 상품번호가 바뀌면) 패널을 닫음
-   - 뒤로가기로 돌아온 페이지에 예전 패널이 남아 있고, 그사이 같은 상품을 새로 분석했으면 새 결과로 다시 그림 */
+/* 패널 유지 감시
+   - 다른 상품으로 이동하면 이전 상품 패널을 닫음
+   - 패널이 없는데 이 상품의 분석 결과가 있으면 자동으로 띄움 (뒤로가기·새로고침 후에도)
+   - 자동 실행 확장(Tampermonkey)이 있으면 상품 페이지에 「리뷰 분석」 버튼을 띄움 */
+const ylrCached = (id) => {
+  let c = null; try { if (window.name.startsWith('YLR:')) c = JSON.parse(window.name.slice(4)); } catch (e) {}
+  if (c && c.id === id && Array.isArray(c.data) && (c.v || 0) >= 3) return c;
+  try { const o = JSON.parse(localStorage.getItem('ylr_cache_' + id) || 'null'); if (o && Array.isArray(o.data) && (o.v || 0) >= 3) return o; } catch (e) {}
+  return null;
+};
+const ylrFab = (show) => {
+  let b = document.getElementById('ylr-fab');
+  if (!show) { b && b.remove(); return; }
+  if (b) return;
+  b = document.createElement('button');
+  b.id = 'ylr-fab'; b.type = 'button'; b.textContent = '📊 리뷰 분석';
+  b.style.cssText = 'position:fixed;left:16px;bottom:96px;z-index:2147483645;background:#222;color:#fff;border:0;border-radius:999px;padding:11px 16px;font:700 14px -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer';
+  b.onclick = () => { b.remove(); window.__ylrMain(); };
+  document.body.appendChild(b);
+};
 if (!window.__ylrWatch) {
   window.__ylrWatch = true;
   const check = () => {
@@ -832,19 +859,38 @@ if (!window.__ylrWatch) {
     const p = document.getElementById('ylr-panel');
     if (p && p.classList.contains('inl')) return;
     const id = (location.pathname.match(/goods\/(\d+)/) || [])[1];
-    let c = null; try { if (window.name.startsWith('YLR:')) c = JSON.parse(window.name.slice(4)); } catch (e) {}
-    const has = c && c.id === id && Array.isArray(c.data);
-    if (!p) {
-      // 리뷰 페이지(m.a-bly.com)는 직접 누를 때만 수집
-      if (id && has && location.hostname !== 'm.a-bly.com' && window.__ylrClosed !== id + ':' + c.at) window.__ylrMain();
+    const onM = location.hostname === 'm.a-bly.com';
+    const us = document.documentElement.dataset.ylrUs === '1';
+    const c = id ? ylrCached(id) : null;
+    if (p && id !== p.dataset.id) p.remove();
+    const p2 = document.getElementById('ylr-panel');
+    if (!p2) {
+      // 리뷰 수집 페이지(m.a-bly.com)에서는 직접 누르거나 자동 수집 표시가 있을 때만 실행
+      if (id && c && !onM && window.__ylrClosed !== id + ':' + c.at) { ylrFab(false); window.__ylrMain(); return; }
+      ylrFab(us && !!id);
       return;
     }
-    if (id !== p.dataset.id) { p.remove(); if (id && has && location.hostname !== 'm.a-bly.com') window.__ylrMain(); return; }
-    if (has && +c.at > +(p.dataset.at || 0)) { p.remove(); window.__ylrMain(); }
+    ylrFab(false);
+    if (c && +c.at > +(p2.dataset.at || 0)) { p2.remove(); window.__ylrMain(); }
   };
-  window.addEventListener('pageshow', () => { const t = document.getElementById('ylr-toast'); if (t && /리뷰 페이지로 이동|이동해요/.test(t.textContent)) t.remove(); check(); });
+  window.__ylrCheck = check;
+  window.addEventListener('pageshow', () => { const t = document.getElementById('ylr-toast'); if (t && /이동해요|이동하면/.test(t.textContent)) t.remove(); check(); });
   window.addEventListener('popstate', () => setTimeout(check, 300));
   setInterval(check, 1000);
 }
-window.__ylrMain();
+
+/* 시작
+   - 북마크로 누름: 바로 실행
+   - 자동 실행 확장이 페이지를 열 때 불러옴(data-ylr-auto): 저장된 결과가 있을 때만 패널, 리뷰 수집 페이지는 자동 수집 표시가 있을 때만 수집 */
+if (document.documentElement.dataset.ylrAuto === '1') {
+  delete document.documentElement.dataset.ylrAuto;
+  const id = (location.pathname.match(/goods\/(\d+)/) || [])[1];
+  if (id) {
+    if (location.hostname === 'm.a-bly.com') {
+      let c = null; try { if (window.name.startsWith('YLR:')) c = JSON.parse(window.name.slice(4)); } catch (e) {}
+      if (c && c.id === id && c.auto && /\/reviews/.test(location.pathname)) setTimeout(() => window.__ylrMain({ auto: true }), 1200);
+      else window.__ylrCheck && window.__ylrCheck();
+    } else window.__ylrCheck && window.__ylrCheck();
+  }
+} else window.__ylrMain();
 })();
