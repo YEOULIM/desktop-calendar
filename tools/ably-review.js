@@ -6,10 +6,10 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.8';
+  const VER = '3.9';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
-  const PID = window.__YLR_VIEW && window.__YLR_VIEW.xlOnly ? 'ylr-xl' : 'ylr-panel'; // xlOnly: 시즌 캘린더 수정 팝업(엑셀 행만)
+  const PID = window.__YLR_VIEW && window.__YLR_VIEW.autoSave ? 'ylr-bg' : window.__YLR_VIEW && window.__YLR_VIEW.xlOnly ? 'ylr-xl' : 'ylr-panel'; // xlOnly: 시즌 캘린더 수정 팝업(엑셀 행만)
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const toast = (msg, ms) => {
     let t = document.getElementById('ylr-toast');
@@ -983,6 +983,8 @@ ${ADD ? (() => {
 
   render();
   fillRow(true);
+  // 시즌 캘린더 목록에서 바로 고친 값: 화면 없이 같은 형식으로 구글 시트에 저장
+  if (VIEW && VIEW.autoSave) { const b = xl.querySelector('[data-a=vsave]'); if (b) b.click(); }
 
   /* 시즌 캘린더에서 시작한 분석: 다 모은 결과를 구글 시트에 자동 저장 → 시즌 캘린더에 알림 → 탭 닫기 */
   if (goRec && onGoods && cachedAt && Date.now() - cachedAt < 6 * 3600e3) {
