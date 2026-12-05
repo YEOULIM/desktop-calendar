@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.2.1';
+  const VER = '3.2.2';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -359,6 +359,7 @@ const ylrRun = async (OPT) => {
 #${PID} th.sum,#${PID} td.sum{width:50px;font-weight:700}
 #${PID} td.sum{background:#faf7f2}
 #${PID} td:first-child{font-weight:700}
+#${PID} td.pct{font-size:13px;text-overflow:clip;padding:3px 2px}
 #${PID} th.pct,#${PID} td.pct{width:46px;color:#6f675e;border-right:2px solid #d9d3ca}
 #${PID} th{background:#f3efe9;font-weight:600;font-size:13px;padding:4px 2px;text-overflow:clip}
 #${PID} tr.tt td{font-weight:700;background:#faf7f2}
