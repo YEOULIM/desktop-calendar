@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.9';
+  const VER = '4.0';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = window.__YLR_VIEW && window.__YLR_VIEW.autoSave ? 'ylr-bg' : window.__YLR_VIEW && window.__YLR_VIEW.xlOnly ? 'ylr-xl' : 'ylr-panel'; // xlOnly: 시즌 캘린더 수정 팝업(엑셀 행만)
@@ -602,6 +602,25 @@ const ylrRun = async (OPT) => {
         g += `<rect data-b="${i}" x="${x(i) + (bw - bwd) / 2}" y="${y(w.r)}" width="${bwd}" height="${Math.max(0, VH - B - y(w.r))}" rx="2" fill="${i === pw ? '#5d6b38' : '#b9c39a'}" ${partial ? 'fill-opacity=".45"' : ''}/>`;
       });
       g += `<polyline fill="none" stroke="#2f3a1a" stroke-width="2" points="${W.map((w, i) => `${x(i) + bw / 2},${y(w.sm)}`).join(' ')}"/>`;
+      // 막대 위 숫자(그 주 리뷰 수). 주가 많으면 리뷰가 많은 주 → 리뷰가 없는 주 순서로, 글씨가 겹치지 않는 것만
+      {
+        const idx = W.map((w, i) => i);
+        let pick;
+        if (bw >= 16) pick = idx;
+        else {
+          const top = idx.filter(i => W[i].n > 0).sort((a, b) => W[b].n - W[a].n).slice(0, Math.max(4, Math.min(10, Math.round(n / 5))));
+          const zero = idx.filter(i => W[i].n === 0);
+          pick = [...top, ...zero];
+        }
+        const used = [];
+        pick.forEach(i => {
+          const cx = x(i) + bw / 2, lab = String(W[i].n), wdt = lab.length * 6 + 4;
+          if (used.some(u => Math.abs(u - cx) < (wdt + 6) / 2 + 3)) return;
+          used.push(cx);
+          const yy = W[i].n ? y(W[i].r) - 3 : VH - B - 3;
+          g += `<text x="${cx}" y="${Math.max(T + 8, yy)}" font-size="10" font-weight="700" text-anchor="middle" fill="${W[i].n ? (i === pw ? '#3d4a1f' : '#5d6b38') : '#b0412e'}" paint-order="stroke" stroke="#fff" stroke-width="3" pointer-events="none">${lab}</text>`;
+        });
+      }
       // 월이 바뀌는 주마다 표시하되, 앞 글씨와 너무 가까우면 건너뜀. 연도는 처음과 1월에만
       let lastM = -1, lastX = -999, lastY = -1;
       W.forEach((w, i) => {
