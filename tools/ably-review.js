@@ -6,10 +6,10 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.7';
+  const VER = '3.8';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
-  const PID = 'ylr-panel';
+  const PID = window.__YLR_VIEW && window.__YLR_VIEW.xlOnly ? 'ylr-xl' : 'ylr-panel'; // xlOnly: 시즌 캘린더 수정 팝업(엑셀 행만)
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const toast = (msg, ms) => {
     let t = document.getElementById('ylr-toast');
@@ -388,10 +388,13 @@ const ylrRun = async (OPT) => {
   box.id = PID;
   box.dataset.id = ID;
   box.dataset.at = String(cachedAt || Date.now());
-  if (VIEW && VIEW.mount) { box.className = 'inl'; VIEW.mount.appendChild(box); } else document.body.appendChild(box);
+  if (VIEW && VIEW.mount) { box.className = 'inl' + (VIEW.xlOnly ? ' xlonly' : ''); VIEW.mount.appendChild(box); } else document.body.appendChild(box);
   const st = document.createElement('style');
   st.textContent = `#${PID}{position:fixed;top:0;right:0;width:min(700px,100vw);height:100vh;overflow:auto;z-index:2147483646;background:#fbfaf8;color:#222;font:15px/1.6 -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:-8px 0 30px rgba(0,0,0,.18);border-left:1px solid #e5e1da;text-align:left}
 #${PID} *{box-sizing:border-box;font-family:inherit}
+#${PID}.xlonly{border:0}
+#${PID}.xlonly .hd,#${PID}.xlonly section:not(.xlsec){display:none}
+#${PID}.xlonly section.xlsec{border:0;padding:4px 2px}
 #${PID}.inl{position:static;width:100%;height:auto;overflow:visible;z-index:auto;box-shadow:none;border:1px solid #e5e1da;border-radius:12px;color:#222}
 #${PID}.inl .hd{border-radius:12px 12px 0 0}
 #${PID} .hd{position:sticky;top:0;background:#fbfaf8;border-bottom:1px solid #e5e1da;padding:12px 18px;display:flex;align-items:center;gap:10px;z-index:2}
@@ -595,7 +598,8 @@ const ylrRun = async (OPT) => {
       [0, nice / 2, nice].forEach(v => { g += `<line x1="${L}" x2="${VW - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="#ece8e1"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#9a9188">${Math.round(v)}</text>`; });
       W.forEach((w, i) => {
         const partial = w.d < 7;
-        g += `<rect data-b="${i}" x="${x(i) + 1}" y="${y(w.r)}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, VH - B - y(w.r))}" rx="2" fill="${i === pw ? '#5d6b38' : '#b9c39a'}" ${partial ? 'fill-opacity=".45"' : ''}/>`;
+        const bwd = Math.max(1, Math.min(bw - 2, 26)); // 주가 적어도 막대가 너무 넓지 않게
+        g += `<rect data-b="${i}" x="${x(i) + (bw - bwd) / 2}" y="${y(w.r)}" width="${bwd}" height="${Math.max(0, VH - B - y(w.r))}" rx="2" fill="${i === pw ? '#5d6b38' : '#b9c39a'}" ${partial ? 'fill-opacity=".45"' : ''}/>`;
       });
       g += `<polyline fill="none" stroke="#2f3a1a" stroke-width="2" points="${W.map((w, i) => `${x(i) + bw / 2},${y(w.sm)}`).join(' ')}"/>`;
       // 월이 바뀌는 주마다 표시하되, 앞 글씨와 너무 가까우면 건너뜀. 연도는 처음과 1월에만
@@ -820,6 +824,7 @@ ${ADD ? (() => {
     O: `=IF(OR(N${r}="",M${r}="",J${r}=""),"",N${r}/MAX(1,M${r}-J${r}))`,
   });
   const xl = document.createElement('section');
+  xl.className = 'xlsec';
   xl.innerHTML = `<h4>저장하기</h4>
   <div class="row" style="margin-bottom:10px"><button class="btn g" data-a="gs">구글 시트에 저장</button><span class="ok" data-gsmsg></span></div>
   <details class="set" data-gsset><summary>구글 시트 연결 설정</summary>
