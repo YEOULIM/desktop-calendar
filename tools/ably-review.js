@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.8.1';
+  const VER = '1.8.2';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -430,7 +430,7 @@
        - 피크 뒤 이동평균이 피크의 절반 아래로 처음 떨어진 주 = 리뷰 하락 주
        - 판매 하락 추정일 = 리뷰 하락 주 시작일 − 리뷰 지연(일)
        - 발주 마감 = 판매 하락 추정일 − 리드타임(일) */
-    const lead = Math.max(0, +(LS('ylr_lead') || 21)), lag = Math.max(0, +(LS('ylr_lag') || 10));
+    const lead = Math.max(0, +(LS('ylr_lead') || 14)), lag = Math.max(0, +(LS('ylr_lag') || 10));
     const DAY = 864e5;
     const monday = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
     const W = [];
