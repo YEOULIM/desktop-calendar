@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.6';
+  const VER = '3.7';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -148,7 +148,8 @@ const ylrRun = async (OPT) => {
       // 페이지가 덜 떠서 비어 있는 값은 저장된 값을 지우지 않게
       const nz = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
       fresh = nz(fresh);
-      if (c && !(goRec && Date.now() - (c.at || 0) > 6 * 3600e3)) { G = { ...(c.G || {}), ...fresh, id: ID }; R0 = c.data.map(unpack); }
+      const tot = fresh.reviewCount || (c && c.G && c.G.reviewCount) || 0;
+      if (c && !(goRec && (Date.now() - (c.at || 0) > 6 * 3600e3 || (tot && c.data.length < tot)))) { G = { ...(c.G || {}), ...fresh, id: ID }; R0 = c.data.map(unpack); }
       else if (goRec) { goReviews({ ...((c && c.G) || {}), id: ID, ...fresh }, '시즌 캘린더에서 분석을 시작했어요.'); return; }
       else { goReviews({ id: ID, ...fresh }, '처음 분석하는 상품이에요.\n리뷰 수집 페이지로 이동하면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.'); return; }
     } else {
@@ -424,6 +425,8 @@ const ylrRun = async (OPT) => {
 #${PID} select,#${PID} input[type=text],#${PID} input[type=search],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:14px;color:#222}
 #${PID} .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 #${PID} table{border-collapse:collapse;width:100%;font-size:15px;background:#fff;table-layout:fixed}
+#${PID} table.fit{width:auto}
+#${PID} table.fit th:not(:first-child):not(.sum):not(.pct){width:62px}
 #${PID} .yr{font-weight:700;font-size:15px;margin:14px 0 6px}
 #${PID} .yr:first-of-type{margin-top:0}
 #${PID} .yr small{font-weight:400;color:#8a8178;font-size:13px;margin-left:6px}
@@ -644,6 +647,7 @@ const ylrRun = async (OPT) => {
     <div class="order"><span>발주 마감</span><em>${orderBy ? `${orderBy.getFullYear() % 100}.${String(orderBy.getMonth() + 1).padStart(2, '0')}.${String(orderBy.getDate()).padStart(2, '0')}` : '-'}</em><small>${orderBy ? `피크 ${md(W[pw].s)} 주 → 판매 하락 추정 ${md(saleDrop)} − 리드타임 ${lead}일` : '선택 기간 안에서 피크 뒤 하락이 아직 안 보여요'}</small></div>
   </div>
   ${!VIEW && G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more" style="margin-top:8px;display:block">이어서 불러오기</button></div>` : ''}
+  ${VIEW && G.reviewCount && R.length !== G.reviewCount ? `<div class="warn">에이블리 리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러온 분석이에요. ${VIEW.onReanalyze ? '<button class="btn p" data-a="rean" style="margin-top:8px;display:block">다시 분석하기</button>' : ''}</div>` : ''}
   ${VIEW ? `<div class="info"><span>${cachedAt ? new Date(cachedAt).toLocaleDateString('ko-KR') + ' 분석 기준' : ''}</span><a class="btn s" href="https://mobile.a-bly.com/goods/${ID}" target="_blank" rel="noopener" style="text-decoration:none">에이블리에서 열기</a></div>` : `<div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button>${onM ? `<a class="btn p" href="https://mobile.a-bly.com/goods/${ID}" style="text-decoration:none">상품 페이지로 돌아가기</a><span>돌아가서 북마크를 한 번 누르면 이 결과가 바로 떠요</span>` : ''}</div>`}
   ${!VIEW && !G.price && !G.buying ? '<div class="note">상품 상세 페이지에서 버튼을 누르고 오면 판매가·구매중·소재·실측도 자동으로 채워져요.</div>' : ''}
 </section>
@@ -676,7 +680,7 @@ const ylrRun = async (OPT) => {
     const yTot = RR.filter(r => r._m.startsWith(yy)).length;
     const cy = colors.map(c => [c, ym2.reduce((a, m) => a + (by[c][m] || 0), 0)]).filter(([, n]) => n > 0);
     return `<div class="yr">${yy}년 <small>리뷰 ${fmt(yTot)}개</small></div>
-  <table><tr><th>컬러</th><th class="sum">합계</th><th class="pct">비율</th>${ym2.map(m => `<th>${+m.slice(5)}월</th>`).join('')}</tr>
+  <table${ym2.length <= 6 ? ' class="fit"' : ''}><tr><th>컬러</th><th class="sum">합계</th><th class="pct">비율</th>${ym2.map(m => `<th>${+m.slice(5)}월</th>`).join('')}</tr>
   ${cy.map(([c, n]) => `<tr><td title="${esc(c)}">${esc(c)}</td><td class="sum">${n}</td><td class="pct">${pct(n, yTot)}%</td>${ym2.map(m => `<td>${by[c][m] || ''}</td>`).join('')}</tr>`).join('')}
   <tr class="tt"><td>합계</td><td class="sum">${yTot}</td><td class="pct">100%</td>${ym2.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}</tr>
   <tr class="rt2"><td title="한 달 중 실제로 판매된 일수로 나눈 하루 평균 리뷰 수">하루 리뷰</td><td class="sum"></td><td class="pct"></td>${ym2.map(m => `<td>${rate[m].r ? rate[m].r.toFixed(1) : ''}</td>`).join('')}</tr>
@@ -697,7 +701,7 @@ ${ADD ? (() => {
     <div class="on"><span>${nm}까지 함께 구매</span><em>${pct(nA, nO)}%</em><small>${fmt(nA)}개</small></div>
   </div>
   ${acL.length ? `<h4 style="font-size:14px">${nm} 옵션별</h4>${acL.map(([c, n]) => `<div class="bar"><span>${esc(c)}</span><i style="width:${Math.max(2, n / acL[0][1] * 300)}px"></i><b>${n} (${pct(n, nA)}%)</b></div>`).join('')}` : ''}
-  ${am.length ? `<table style="margin-top:10px"><tr><th>월</th>${am.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}</tr>
+  ${am.length ? `<table style="margin-top:10px"${am.length <= 6 ? ' class="fit"' : ''}><tr><th>월</th>${am.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}</tr>
   <tr><td>본품만</td>${am.map(m => `<td>${off.filter(r => r._m === m && !isAdd(r)).length}</td>`).join('')}</tr>
   <tr><td>${nm} 함께</td>${am.map(m => `<td>${A.filter(r => r._m === m).length}</td>`).join('')}</tr>
   <tr class="tt"><td>함께 구매율</td>${am.map(m => { const o = off.filter(r => r._m === m).length; return `<td>${pct(A.filter(r => r._m === m).length, o)}%</td>`; }).join('')}</tr></table>` : ''}
@@ -775,6 +779,7 @@ ${ADD ? (() => {
     });
     $('[data-a=rv]').onclick = () => { state.rvOpen = !state.rvOpen; state.shown = 60; render(); if (state.rvOpen) $('#ylr-rv')?.scrollIntoView({ block: 'start' }); };
     const rf = $('[data-a=refresh]'); if (rf) rf.onclick = refresh;
+    const rn = $('[data-a=rean]'); if (rn) rn.onclick = () => { rn.disabled = true; rn.textContent = '에이블리 탭에서 다시 분석하는 중…'; VIEW.onReanalyze(); };
     const more = $('[data-a=more]'); if (more) more.onclick = refresh;
     const q = $('[data-k=q]');
     if (q) { let tm; q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { state.q = q.value; state.shown = 60; renderList(); }, 180); }; }
