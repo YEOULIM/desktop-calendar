@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.9';
+  const VER = '1.9.1';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -311,7 +311,8 @@
 #${PID} .tip b.t3{background:#b0412e;color:#fff;border-radius:4px;padding:0 5px;font-weight:600}
 #${PID} .lg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:13px;color:#6f675e}
 #${PID} .lg i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
-#${PID} tr.rt2 td{font-size:13px;color:#6f675e;background:#fcfbf8}
+#${PID} tr.rt2 td{font-size:12px;color:#6f675e;background:#fcfbf8;overflow:visible;text-overflow:clip;padding:3px 1px;letter-spacing:-.3px}
+#${PID} tr.rt2 td:first-child{font-size:13px;padding:3px}
 #${PID} tr.rt2 td.down{color:#b0412e;font-weight:700}
 #${PID} tr.rt2 td.up{color:#3d7a3d}
 #${PID} select,#${PID} input[type=text],#${PID} input[type=search],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:14px;color:#222}
@@ -331,6 +332,8 @@
 #${PID} .bar i{display:block;height:14px;background:#7d8b5a;border-radius:3px}
 #${PID} .bar b{font-weight:600;font-size:14px;color:#555}
 #${PID} .rt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#${PID} b,#${PID} strong{font-weight:700}
+#${PID} .rt div b{display:inline-block;font-weight:700;color:#222;margin-bottom:2px}
 #${PID} .rt div{background:#fff;border:1px solid #ece8e1;border-radius:10px;padding:8px 10px;font-size:14px}
 #${PID} .chips{display:flex;flex-wrap:wrap;gap:6px}
 #${PID} .chip{border:1px solid #d9d3ca;background:#fff;border-radius:999px;padding:3px 10px;cursor:pointer;font-size:14px}
