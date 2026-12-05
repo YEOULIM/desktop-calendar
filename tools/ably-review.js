@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.3';
+  const VER = '1.4';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -208,6 +208,8 @@
     saveCache(G, R0); // 상품 페이지 쪽에도 보관
   }
 
+  if (G.market && G.name && G.name.startsWith(G.market + ' ')) G.name = G.name.slice(G.market.length + 1);
+
   /* ---------- 분석 ---------- */
   const EVAL = { 0: '만족해요', 1: '아쉬워요' };
   const SIZE = { 1: '작아요', 2: '잘 맞아요', 3: '커요' };
@@ -283,60 +285,60 @@
   box.id = PID;
   document.body.appendChild(box);
   const st = document.createElement('style');
-  st.textContent = `#${PID}{position:fixed;top:0;right:0;width:min(620px,100vw);height:100vh;overflow:auto;z-index:2147483646;background:#fbfaf8;color:#222;font:13px/1.55 -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:-8px 0 30px rgba(0,0,0,.18);border-left:1px solid #e5e1da;text-align:left}
+  st.textContent = `#${PID}{position:fixed;top:0;right:0;width:min(700px,100vw);height:100vh;overflow:auto;z-index:2147483646;background:#fbfaf8;color:#222;font:15px/1.6 -apple-system,"Pretendard","Malgun Gothic",sans-serif;box-shadow:-8px 0 30px rgba(0,0,0,.18);border-left:1px solid #e5e1da;text-align:left}
 #${PID} *{box-sizing:border-box;font-family:inherit}
 #${PID} .hd{position:sticky;top:0;background:#fbfaf8;border-bottom:1px solid #e5e1da;padding:12px 18px;display:flex;align-items:center;gap:10px;z-index:2}
-#${PID} .hd b{font-size:15px;flex:1}
-#${PID} .x{border:0;background:#eee;border-radius:8px;width:30px;height:30px;cursor:pointer;font-size:16px}
+#${PID} .hd b{font-size:18px;flex:1}
+#${PID} .x{border:0;background:#eee;border-radius:8px;width:36px;height:36px;cursor:pointer;font-size:18px}
 #${PID} section{padding:14px 18px;border-bottom:1px solid #ece8e1}
-#${PID} h4{margin:0 0 10px;font-size:13px;color:#7a6f62;letter-spacing:.02em}
+#${PID} h4{margin:0 0 10px;font-size:15px;color:#7a6f62;letter-spacing:.02em}
 #${PID} .kp{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #${PID} .kp div{background:#fff;border:1px solid #ece8e1;border-radius:10px;padding:8px 10px}
-#${PID} .kp span{display:block;color:#8a8178;font-size:11px}
-#${PID} .kp em{font-style:normal;font-size:17px;font-weight:700}
-#${PID} select,#${PID} input[type=text],#${PID} input[type=search],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:12px;color:#222}
+#${PID} .kp span{display:block;color:#8a8178;font-size:13px}
+#${PID} .kp em{font-style:normal;font-size:21px;font-weight:700}
+#${PID} select,#${PID} input[type=text],#${PID} input[type=search],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:14px;color:#222}
 #${PID} .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-#${PID} table{border-collapse:collapse;width:100%;font-size:11px;background:#fff;table-layout:fixed}
+#${PID} table{border-collapse:collapse;width:100%;font-size:13px;background:#fff;table-layout:fixed}
 #${PID} th,#${PID} td{border:1px solid #ece8e1;padding:3px 3px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:62px}
-#${PID} th:last-child,#${PID} td:last-child{width:40px}
+#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:76px}
+#${PID} th:last-child,#${PID} td:last-child{width:48px}
 #${PID} th{background:#f3efe9;font-weight:600}
 #${PID} tr.tt td{font-weight:700;background:#faf7f2}
 #${PID} .bar{display:flex;align-items:center;gap:8px;margin:3px 0}
-#${PID} .bar span{width:72px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#${PID} .bar span{width:84px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #${PID} .bar i{display:block;height:14px;background:#7d8b5a;border-radius:3px}
-#${PID} .bar b{font-weight:600;font-size:12px;color:#555}
+#${PID} .bar b{font-weight:600;font-size:14px;color:#555}
 #${PID} .rt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-#${PID} .rt div{background:#fff;border:1px solid #ece8e1;border-radius:10px;padding:8px 10px;font-size:12px}
+#${PID} .rt div{background:#fff;border:1px solid #ece8e1;border-radius:10px;padding:8px 10px;font-size:14px}
 #${PID} .chips{display:flex;flex-wrap:wrap;gap:6px}
-#${PID} .chip{border:1px solid #d9d3ca;background:#fff;border-radius:999px;padding:3px 10px;cursor:pointer;font-size:12px}
+#${PID} .chip{border:1px solid #d9d3ca;background:#fff;border-radius:999px;padding:3px 10px;cursor:pointer;font-size:14px}
 #${PID} .chip.on{background:#222;color:#fff;border-color:#222}
 #${PID} .chip.neg{border-color:#e3b5a8}
-#${PID} .rv{background:#fff;border:1px solid #ece8e1;border-radius:9px;padding:7px 10px;margin:5px 0;font-size:12px;cursor:pointer}
+#${PID} .rv{background:#fff;border:1px solid #ece8e1;border-radius:9px;padding:7px 10px;margin:5px 0;font-size:14px;cursor:pointer}
 #${PID} .rv:hover{border-color:#c9c1b4}
-#${PID} .rv .m{color:#6f675e;font-size:11px;display:flex;gap:6px;align-items:center}
+#${PID} .rv .m{color:#6f675e;font-size:13px;display:flex;gap:6px;align-items:center}
 #${PID} .rv .m b{margin-left:auto;font-weight:400;color:#aaa}
 #${PID} .rv .pv{color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 #${PID} .rv .full{display:none;margin-top:6px;white-space:pre-wrap;color:#222}
 #${PID} .rv.open .full{display:block}#${PID} .rv.open .pv{display:none}#${PID} .rv.open .m b{transform:rotate(180deg)}
-#${PID} .rv .tg{display:inline-block;background:#f6e3dd;color:#8a3b25;border-radius:4px;padding:0 5px;font-size:10px}
+#${PID} .rv .tg{display:inline-block;background:#f6e3dd;color:#8a3b25;border-radius:4px;padding:0 5px;font-size:12px}
 #${PID} mark{background:#ffe27a;color:inherit;padding:0 1px;border-radius:2px}
-#${PID} .q{flex:1 1 200px;font-size:13px!important;padding:8px 10px!important}
-#${PID} .fg{display:grid;grid-template-columns:118px 1fr;gap:5px 8px;align-items:start}
-#${PID} .fg label{font-size:12px;color:#5f574e;padding-top:5px}
+#${PID} .q{flex:1 1 200px;font-size:15px!important;padding:8px 10px!important}
+#${PID} .fg{display:grid;grid-template-columns:140px 1fr;gap:5px 8px;align-items:start}
+#${PID} .fg label{font-size:14px;color:#5f574e;padding-top:5px}
 #${PID} .fg textarea{width:100%;min-height:30px;resize:vertical}
 #${PID} .fg input[type=text]{width:100%}
-#${PID} .fg .auto{font-size:11px;color:#9a9188;padding-top:6px}
-#${PID} .btn{border:0;border-radius:9px;padding:8px 13px;cursor:pointer;font-weight:700;font-size:13px}
+#${PID} .fg .auto{font-size:13px;color:#9a9188;padding-top:6px}
+#${PID} .btn{border:0;border-radius:9px;padding:8px 13px;cursor:pointer;font-weight:700;font-size:15px}
 #${PID} .p{background:#222;color:#fff}
 #${PID} .s{background:#ece8e1;color:#222}
 #${PID} .g{background:#1e7d45;color:#fff}
-#${PID} .warn{margin-top:10px;background:#fbeae6;border:1px solid #e9b9ab;color:#7a2c1b;border-radius:10px;padding:10px 12px;font-size:12px;font-weight:600}
-#${PID} .info{margin-top:8px;font-size:11px;color:#8a8178;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-#${PID} .info .btn{padding:4px 10px;font-size:11px}
-#${PID} .note{font-size:11px;color:#8a8178;margin-top:6px}
-#${PID} .ok{font-weight:700;font-size:12px}
-#${PID} details.set{margin-top:10px;font-size:12px}
+#${PID} .warn{margin-top:10px;background:#fbeae6;border:1px solid #e9b9ab;color:#7a2c1b;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:600}
+#${PID} .info{margin-top:8px;font-size:13px;color:#8a8178;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#${PID} .info .btn{padding:4px 10px;font-size:13px}
+#${PID} .note{font-size:13px;color:#8a8178;margin-top:6px}
+#${PID} .ok{font-weight:700;font-size:14px}
+#${PID} details.set{margin-top:10px;font-size:14px}
 #${PID} details.set summary{cursor:pointer;color:#7a6f62}
 #${PID} details.set input{width:100%;margin:6px 0}`;
   box.appendChild(st);
@@ -410,7 +412,7 @@
 </section>
 <section>
   <h4>컬러별 리뷰 수 (${esc(state.from)} ~ ${esc(state.to)})</h4>
-  ${colors.map(c => `<div class="bar"><span title="${esc(c)}">${esc(c)}</span><i style="width:${Math.max(2, by[c].t / maxT * 330)}px"></i><b>${by[c].t} (${pct(by[c].t, RR.length)}%)</b></div>`).join('')}
+  ${colors.map(c => `<div class="bar"><span title="${esc(c)}">${esc(c)}</span><i style="width:${Math.max(2, by[c].t / maxT * 380)}px"></i><b>${by[c].t} (${pct(by[c].t, RR.length)}%)</b></div>`).join('')}
 </section>
 <section>
   <h4>월별 × 컬러</h4>
@@ -509,7 +511,7 @@
   <h4 style="margin-top:16px">엑셀 「경쟁사분석」 시트 행</h4>
   <div class="row" style="margin-bottom:8px">
     <span>붙여넣을 행 번호</span><input type="number" data-f="row" style="width:70px" min="2">
-    <label style="font-size:12px"><input type="checkbox" data-f="img" checked> 사진은 =IMAGE() 수식으로</label>
+    <label style="font-size:14px"><input type="checkbox" data-f="img" checked> 사진은 =IMAGE() 수식으로</label>
   </div>
   <div class="fg"></div>
   <div class="row" style="margin-top:10px"><button class="btn p" data-a="copy">행 복사하기</button><button class="btn s" data-a="csv">리뷰 CSV 받기</button><span class="ok" data-cpmsg style="color:#3d7a3d"></span></div>
