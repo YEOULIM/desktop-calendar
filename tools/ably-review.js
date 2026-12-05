@@ -6,7 +6,7 @@ window.__ylrMain = async () => {
   try { await ylrRun(); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async () => {
-  const VER = '2.2';
+  const VER = '2.3';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -36,8 +36,9 @@ const ylrRun = async () => {
   const unpack = (a) => ({ sno: a[0], created_at: a[1], goods_option: a[2], eval: a[3], size_rate: a[4], color_rate: a[5], height: a[6], weight: a[7], imgN: a[8], contents: a[9] });
   const unpackS = (a, i) => ({ sno: i + 1, created_at: a[0] + 'T00:00:00', goods_option: a[1] || [], eval: a[2], size_rate: a[3], color_rate: a[4], height: a[5] || null, weight: a[6] || null, imgN: 0, contents: '', kp: a[7] || [], kn: a[8] || [] });
   const setCarry = (obj) => { try { window.name = 'YLR:' + JSON.stringify({ ...obj, gs: gsUrl() }); } catch (e) {} };
+  const CV = 3; // 캐시 형식 버전 (올리면 예전 캐시는 무시)
   const saveCache = (G, R, at) => {
-    const obj = { id: ID, G, at: at || Date.now(), data: R.map(pack) };
+    const obj = { v: CV, id: ID, G, at: at || Date.now(), data: R.map(pack) };
     setCarry(obj);
     const s = JSON.stringify(obj);
     const keys = () => { const k = []; try { for (let i = 0; i < localStorage.length; i++) { const n = localStorage.key(i); if (n && n.startsWith('ylr_cache_')) k.push(n); } } catch (e) {} return k; };
@@ -49,8 +50,8 @@ const ylrRun = async () => {
     for (let i = 0; i < 4; i++) { try { localStorage.setItem('ylr_cache_' + ID, s); return; } catch (e) { prune(Math.max(0, 5 - i * 2)); } }
   };
   const loadCache = () => {
-    if (carry && carry.id === ID && Array.isArray(carry.data)) return carry;
-    try { const o = JSON.parse(LS('ylr_cache_' + ID) || 'null'); if (o && Array.isArray(o.data)) return o; } catch (e) {}
+    if (carry && carry.id === ID && Array.isArray(carry.data) && (carry.v || 0) >= CV) return carry;
+    try { const o = JSON.parse(LS('ylr_cache_' + ID) || 'null'); if (o && Array.isArray(o.data) && (o.v || 0) >= CV) return o; } catch (e) {}
     return null;
   };
 
@@ -115,6 +116,7 @@ const ylrRun = async () => {
         }
       }
     }
+    if (!market) { const a = [...document.querySelectorAll('a[href*="/market"]')].map(x => x.textContent.trim()).find(t => t && t.length < 30); if (a) market = a.replace(/\s*>$/, ''); }
     const g = { id: ID, name, market, cats, img, price, buying, reviewCount, sat, origin, material, size, at: Date.now() };
     Object.keys(g).forEach(k => { if (g[k] === '' || (Array.isArray(g[k]) && !g[k].length)) delete g[k]; });
     return g;
@@ -122,7 +124,7 @@ const ylrRun = async () => {
   const goReviews = (G, msg) => {
     setCarry({ id: ID, G });
     toast(msg);
-    setTimeout(() => { location.href = `https://m.a-bly.com/goods/${ID}/reviews`; }, 1500);
+    setTimeout(() => { document.getElementById('ylr-toast')?.remove(); location.href = `https://m.a-bly.com/goods/${ID}/reviews`; }, 1500);
   };
 
   let G, R0;
@@ -202,21 +204,24 @@ const ylrRun = async () => {
   };
 
   let cachedAt = null;
+  if (G && G.gname) G.name = G.gname;
   if (onM && isReviews) {
     const c = loadCache();
     G = { ...((c && c.G) || {}), ...((carry && carry.id === ID && carry.G) || {}), id: ID };
     { const m = document.body.innerText.match(/리뷰\s*([\d,]+)\s*개/); if (m) G.reviewCount = +m[1].replace(/,/g, ''); }
     const fresh = c && Date.now() - (c.at || 0) < 6 * 3600e3 && (!G.reviewCount || c.data.length >= G.reviewCount);
-    if (fresh) { R0 = c.data.map(unpack); cachedAt = c.at; }
+    if (fresh) { R0 = c.data.map(unpack); cachedAt = c.at; setCarry({ ...c, G: { ...c.G, ...G } }); }
     else {
       const got = await collect(G, false);
       if (!got) return;
       R0 = got;
-      if (R0[0] && R0[0].goods_name) G.name = R0[0].goods_name;
+      if (R0[0] && R0[0].goods_name) G.gname = R0[0].goods_name;
       saveCache(G, R0);
     }
+    if (G.gname) G.name = G.gname;
   } else if (VIEW) {
     cachedAt = VIEW.at || null;
+    if (G.gname) G.name = G.gname;
   } else {
     const c = loadCache(); cachedAt = c && c.at;
     saveCache(G, R0, cachedAt); // 상품 페이지 쪽에도 보관 (분석 시각은 그대로)
@@ -837,7 +842,7 @@ if (!window.__ylrWatch) {
     if (id !== p.dataset.id) { p.remove(); if (id && has && location.hostname !== 'm.a-bly.com') window.__ylrMain(); return; }
     if (has && +c.at > +(p.dataset.at || 0)) { p.remove(); window.__ylrMain(); }
   };
-  window.addEventListener('pageshow', check);
+  window.addEventListener('pageshow', () => { const t = document.getElementById('ylr-toast'); if (t && /리뷰 페이지로 이동|이동해요/.test(t.textContent)) t.remove(); check(); });
   window.addEventListener('popstate', () => setTimeout(check, 300));
   setInterval(check, 1000);
 }
