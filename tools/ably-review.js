@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.1';
+  const VER = '3.2';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -351,7 +351,9 @@ const ylrRun = async (OPT) => {
 #${PID} select,#${PID} input[type=text],#${PID} input[type=search],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:14px;color:#222}
 #${PID} .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 #${PID} table{border-collapse:collapse;width:100%;font-size:15px;background:#fff;table-layout:fixed}
-#${PID} table.sm{font-size:13px}
+#${PID} .yr{font-weight:700;font-size:15px;margin:14px 0 6px}
+#${PID} .yr:first-of-type{margin-top:0}
+#${PID} .yr small{font-weight:400;color:#8a8178;font-size:13px;margin-left:6px}
 #${PID} th,#${PID} td{border:1px solid #ece8e1;padding:3px 3px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #${PID} th:first-child,#${PID} td:first-child{text-align:left;width:84px}
 #${PID} th.sum,#${PID} td.sum{width:52px;font-weight:700}
@@ -512,8 +514,21 @@ const ylrRun = async (OPT) => {
         g += `<rect data-b="${i}" x="${x(i) + 1}" y="${y(w.r)}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, VH - B - y(w.r))}" rx="2" fill="${i === pw ? '#5d6b38' : '#b9c39a'}" ${partial ? 'fill-opacity=".45"' : ''}/>`;
       });
       g += `<polyline fill="none" stroke="#2f3a1a" stroke-width="2" points="${W.map((w, i) => `${x(i) + bw / 2},${y(w.sm)}`).join(' ')}"/>`;
-      let lastM = -1;
-      W.forEach((w, i) => { const m = w.s.getMonth(); if (m !== lastM) { lastM = m; g += `<text x="${x(i) + 1}" y="${VH - 7}" font-size="11" fill="#7a6f62">${String(w.s.getFullYear()).slice(2)}.${String(m + 1).padStart(2, '0')}</text>`; } });
+      // 월이 바뀌는 주마다 표시하되, 앞 글씨와 너무 가까우면 건너뜀. 연도는 처음과 1월에만
+      let lastM = -1, lastX = -999, lastY = -1;
+      W.forEach((w, i) => {
+        const m = w.s.getMonth(), yy = w.s.getFullYear();
+        if (m === lastM) return;
+        lastM = m;
+        const xx = x(i) + 1;
+        const withYear = lastY !== yy;
+        const label = withYear ? `${String(yy).slice(2)}.${m + 1}월` : `${m + 1}월`;
+        const need = withYear ? 44 : 30;
+        if (xx - lastX < need) return;
+        if (xx > VW - Rt - 22) return;
+        lastX = xx; lastY = yy;
+        g += `<line x1="${xx - 1}" x2="${xx - 1}" y1="${VH - B}" y2="${VH - B + 4}" stroke="#c9c1b4"/><text x="${xx}" y="${VH - 7}" font-size="11" fill="${withYear ? '#3d362e' : '#7a6f62'}" font-weight="${withYear ? 700 : 400}">${label}</text>`;
+      });
       // 발주 마감 글씨는 선 왼쪽, 판매 하락 글씨는 선 오른쪽 + 한 줄 아래 (겹치지 않게)
       const mark = (d, color, label, dash, side, row) => {
         if (!d) return; const xx = xd(d); if (xx < L - 1 || xx > VW - Rt + 1) return;
@@ -575,11 +590,17 @@ const ylrRun = async (OPT) => {
 </section>
 <section>
   <h4>월별 × 컬러</h4>
-  <table class="${ms.length > 11 ? 'sm' : ''}"><tr><th>컬러</th><th class="sum">합계</th><th class="pct">비율</th>${ms.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}</tr>
-  ${colors.map(c => `<tr><td title="${esc(c)}">${esc(c)}</td><td class="sum">${by[c].t}</td><td class="pct">${pct(by[c].t, RR.length)}%</td>${ms.map(m => `<td>${by[c][m] || ''}</td>`).join('')}</tr>`).join('')}
-  <tr class="tt"><td>합계</td><td class="sum">${RR.length}</td><td class="pct">100%</td>${ms.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}</tr>
-  <tr class="rt2"><td title="한 달 중 실제로 판매된 일수로 나눈 하루 평균 리뷰 수">하루 리뷰</td><td class="sum"></td><td class="pct"></td>${ms.map(m => `<td>${rate[m].r ? rate[m].r.toFixed(1) : ''}</td>`).join('')}</tr>
-  <tr class="rt2"><td title="하루 리뷰 수 기준 전월 대비">전월 대비</td><td class="sum"></td><td class="pct"></td>${ms.map(m => chg[m] === undefined ? '<td></td>' : `<td class="${m === drop[0] ? 'down' : chg[m] > 0 ? 'up' : ''}">${chg[m] > 0 ? '+' : ''}${Math.round(chg[m] * 100)}%</td>`).join('')}</tr></table>
+  ${[...new Set(ms.map(m => m.slice(0, 4)))].map(yy => {
+    const ym2 = ms.filter(m => m.startsWith(yy));
+    const yTot = RR.filter(r => r._m.startsWith(yy)).length;
+    const cy = colors.map(c => [c, ym2.reduce((a, m) => a + (by[c][m] || 0), 0)]).filter(([, n]) => n > 0);
+    return `<div class="yr">${yy}년 <small>리뷰 ${fmt(yTot)}개</small></div>
+  <table><tr><th>컬러</th><th class="sum">합계</th><th class="pct">비율</th>${ym2.map(m => `<th>${+m.slice(5)}월</th>`).join('')}</tr>
+  ${cy.map(([c, n]) => `<tr><td title="${esc(c)}">${esc(c)}</td><td class="sum">${n}</td><td class="pct">${pct(n, yTot)}%</td>${ym2.map(m => `<td>${by[c][m] || ''}</td>`).join('')}</tr>`).join('')}
+  <tr class="tt"><td>합계</td><td class="sum">${yTot}</td><td class="pct">100%</td>${ym2.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}</tr>
+  <tr class="rt2"><td title="한 달 중 실제로 판매된 일수로 나눈 하루 평균 리뷰 수">하루 리뷰</td><td class="sum"></td><td class="pct"></td>${ym2.map(m => `<td>${rate[m].r ? rate[m].r.toFixed(1) : ''}</td>`).join('')}</tr>
+  <tr class="rt2"><td title="하루 리뷰 수 기준 전월 대비">전월 대비</td><td class="sum"></td><td class="pct"></td>${ym2.map(m => chg[m] === undefined ? '<td></td>' : `<td class="${m === drop[0] ? 'down' : chg[m] > 0 ? 'up' : ''}">${chg[m] > 0 ? '+' : ''}${Math.round(chg[m] * 100)}%</td>`).join('')}</tr></table>`;
+  }).join('')}
   <div class="note">하루 리뷰 = 그 달 리뷰 수 ÷ 실제 판매 일수(첫 달은 첫 리뷰일부터, 이번 달은 오늘까지). 빨간 칸이 가장 크게 떨어진 달이에요.</div>
 </section>
 <section>
