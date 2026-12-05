@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.5';
+  const VER = '1.6';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -302,7 +302,9 @@
 #${PID} table.sm{font-size:13px}
 #${PID} th,#${PID} td{border:1px solid #ece8e1;padding:3px 3px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #${PID} th:first-child,#${PID} td:first-child{text-align:left;width:84px}
-#${PID} th.sum,#${PID} td.sum{width:52px;background:#faf7f2;font-weight:700}
+#${PID} th.sum,#${PID} td.sum{width:52px;font-weight:700}
+#${PID} td.sum{background:#faf7f2}
+#${PID} td:first-child{font-weight:700}
 #${PID} th.pct,#${PID} td.pct{width:52px;color:#6f675e;border-right:2px solid #d9d3ca}
 #${PID} th{background:#f3efe9;font-weight:600}
 #${PID} tr.tt td{font-weight:700;background:#faf7f2}
@@ -386,6 +388,19 @@
     const posL = Object.entries(posC).sort((a, b) => b[1] - a[1]);
     const negL = Object.entries(negC).sort((a, b) => b[1] - a[1]);
     const allSat = pct(R.filter(r => r.eval === 0).length, R.length);
+    // 예상 판매량·하루 평균: 구매중×0.6 ÷ (분석일 − 첫 리뷰일)
+    const est = G.buying ? Math.round(G.buying * 0.6) : 0;
+    const aDay = new Date(cachedAt || Date.now()); aDay.setHours(0, 0, 0, 0);
+    const first = R.length ? new Date(R[R.length - 1]._d + 'T00:00:00') : null;
+    const days = first ? Math.max(1, Math.round((aDay - first) / 864e5)) : 0;
+    const perDay = est && days ? est / days : 0;
+    // 피크·로우시즌: 선택 기간 월별 리뷰 수 기준 (진행 중인 이번 달은 로우시즌에서 제외)
+    const curM = `${aDay.getFullYear()}-${String(aDay.getMonth() + 1).padStart(2, '0')}`;
+    const mc = ms.map(m => [m, RR.filter(r => r._m === m).length]);
+    const peak = mc.reduce((a, b) => b[1] > a[1] ? b : a, ['', -1]);
+    const lowPool = mc.filter(([m]) => m !== curM);
+    const low = (lowPool.length ? lowPool : mc).reduce((a, b) => b[1] < a[1] ? b : a, ['', Infinity]);
+    const ym = (m) => m ? m.slice(2).replace('-', '.') : '-';
     STATS = { RR, colors, by, posL, negL, sz, cl, ev };
     const mOpts = months.map(m => `<option value="${m}">${m}</option>`).join('');
     const age = cachedAt ? Math.round((Date.now() - cachedAt) / 60000) : null;
@@ -399,6 +414,10 @@
     <div><span>선택 기간</span><em>${fmt(RR.length)}</em></div>
     <div><span>만족도</span><em>${G.sat || allSat}%</em></div>
     <div><span>구매중</span><em>${G.buying ? fmt(G.buying) : '-'}</em></div>
+    <div title="구매중 × 0.6"><span>예상 판매량</span><em>${est ? fmt(est) : '-'}</em></div>
+    <div title="${first ? `예상 판매량 ÷ ${days}일 (${R[R.length - 1]._d} 첫 리뷰 ~ 분석일)` : ''}"><span>하루 평균</span><em>${perDay ? perDay.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) : '-'}</em></div>
+    <div title="${peak[0] ? `리뷰 ${peak[1]}개` : ''}"><span>피크시즌</span><em>${ym(peak[0])}</em></div>
+    <div title="${low[0] ? `리뷰 ${low[1]}개 (진행 중인 이번 달 제외)` : ''}"><span>로우시즌</span><em>${ym(low[0])}</em></div>
   </div>
   ${G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more" style="margin-top:8px;display:block">이어서 불러오기</button></div>` : ''}
   <div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button></div>
@@ -513,7 +532,6 @@
   <h4 style="margin-top:16px">엑셀 「경쟁사분석」 시트 행</h4>
   <div class="row" style="margin-bottom:8px">
     <span>붙여넣을 행 번호</span><input type="number" data-f="row" style="width:70px" min="2">
-    <label style="font-size:14px"><input type="checkbox" data-f="img" checked> 사진은 =IMAGE() 수식으로</label>
   </div>
   <div class="fg"></div>
   <div class="row" style="margin-top:10px"><button class="btn p" data-a="copy">행 복사하기</button><button class="btn s" data-a="csv">리뷰 CSV 받기</button><span class="ok" data-cpmsg style="color:#3d7a3d"></span></div>
@@ -521,7 +539,7 @@
   const fg = xl.querySelector('.fg');
   COLS.forEach(([c, label]) => {
     const multi = ['T', 'U', 'V', 'W'].includes(c);
-    fg.insertAdjacentHTML('beforeend', `<label>${c} ${esc(label)}</label>${AUTO[c] ? '<div class="auto">계산식 자동</div>' : c === 'B' ? '<div class="auto" data-img></div>' : c === 'A' ? `<select data-c="A"><option></option>${['아우터', '상의', '팬츠', '스커트', '원피스', '패션소품'].map(o => `<option>${o}</option>`).join('')}</select>` : c === 'D' ? `<select data-c="D"><option></option>${['셀럽', '셀럽(파트너스)', '쇼핑몰', '쇼핑몰(파트너스)'].map(o => `<option>${o}</option>`).join('')}</select>` : multi ? `<textarea data-c="${c}" rows="3"></textarea>` : `<input type="text" data-c="${c}">`}`);
+    fg.insertAdjacentHTML('beforeend', `<label>${c} ${esc(label)}</label>${AUTO[c] ? '<div class="auto">계산식 자동</div>' : c === 'B' ? '<div><input type="text" data-c="B" placeholder="직접 입력 (비워 두면 빈칸)"><div class="auto" data-img></div></div>' : c === 'A' ? `<select data-c="A"><option></option>${['아우터', '상의', '팬츠', '스커트', '원피스', '패션소품'].map(o => `<option>${o}</option>`).join('')}</select>` : c === 'D' ? `<select data-c="D"><option></option>${['셀럽', '셀럽(파트너스)', '쇼핑몰', '쇼핑몰(파트너스)'].map(o => `<option>${o}</option>`).join('')}</select>` : multi ? `<textarea data-c="${c}" rows="3"></textarea>` : `<input type="text" data-c="${c}">`}`);
   });
   const F = (c) => xl.querySelector(`[data-c="${c}"]`);
   const val = (c) => { const el = F(c); return el ? el.value.trim() : ''; };
@@ -542,7 +560,7 @@
       set('S', G.material || '');
       set('W', G.size || '');
       set('AA', ymd);
-      xl.querySelector('[data-img]').innerHTML = G.img ? `<img src="${esc(G.img)}" style="height:48px;border-radius:4px;vertical-align:middle"> 대표 이미지` : '<span>이미지 정보 없음 (직접 넣기)</span>';
+      xl.querySelector('[data-img]').innerHTML = G.img ? `<img src="${esc(G.img)}" style="height:48px;border-radius:4px;vertical-align:middle"> 참고용 대표 이미지` : '';
     }
     set('T', posL.slice(0, 3).map(([k]) => '- ' + k).join('\n'));
     const neg = negL.filter(([, n]) => n >= 2).slice(0, 4).map(([k, n]) => `- ${k} (${n})`);
@@ -559,10 +577,8 @@
   const buildRow = () => {
     const r = +rowIn.value || 2;
     const fx = formulas(r);
-    const useImg = xl.querySelector('[data-f=img]').checked;
     return COLS.map(([c]) => {
       if (fx[c]) return fx[c];
-      if (c === 'B') return useImg && G.img ? `=IMAGE("${G.img}")` : '';
       let v = val(c);
       if (c === 'G' || c === 'P') v = v.replace(/[,원\s]/g, '');
       return v;
