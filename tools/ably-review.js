@@ -1,6 +1,12 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
+(() => {
 window.__ylrMain = async () => {
-  const VER = '2.1';
+  if (window.__ylrBusy) return;
+  window.__ylrBusy = true;
+  try { await ylrRun(); } finally { window.__ylrBusy = false; }
+};
+const ylrRun = async () => {
+  const VER = '2.2';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -52,7 +58,7 @@ window.__ylrMain = async () => {
   const scrapeGoods = () => {
     const txt = document.body.innerText;
     const urls = [...document.querySelectorAll('meta[property="og:url"]')].map(m => m.content || '');
-    const fresh = !urls.length || urls.some(u => u.includes('/goods/' + ID));
+    const fresh = !urls.length || urls.every(u => u.includes('/goods/' + ID));
     const metas = (p) => fresh ? [...document.querySelectorAll(`meta[property="${p}"]`)].map(m => m.content || '') : [];
     const titles = metas('og:title').map(s => s.replace(/\s*-\s*에이블리.*$/, '').trim());
     const name = titles[0] || '';
@@ -206,7 +212,7 @@ window.__ylrMain = async () => {
       const got = await collect(G, false);
       if (!got) return;
       R0 = got;
-      if (!G.name && R0[0]) G.name = R0[0].goods_name;
+      if (R0[0] && R0[0].goods_name) G.name = R0[0].goods_name;
       saveCache(G, R0);
     }
   } else if (VIEW) {
@@ -382,7 +388,7 @@ window.__ylrMain = async () => {
 
   const hd = document.createElement('div'); hd.className = 'hd';
   hd.innerHTML = `<b>여늘 리뷰 분석 <small style="font-weight:400;color:#999">v${VER}</small></b><button class="x" title="닫기">✕</button>`;
-  hd.querySelector('.x').onclick = () => box.remove();
+  hd.querySelector('.x').onclick = () => { window.__ylrClosed = ID + ':' + box.dataset.at; box.remove(); };
   box.appendChild(hd);
 
   const state = { from: months[0], to: months[months.length - 1], color: '', mode: 'all', kw: '', q: '', rvOpen: false, shown: 60, open: new Set() };
@@ -817,15 +823,23 @@ window.__ylrMain = async () => {
 if (!window.__ylrWatch) {
   window.__ylrWatch = true;
   const check = () => {
+    if (window.__ylrBusy) return;
     const p = document.getElementById('ylr-panel');
-    if (!p || p.classList.contains('inl')) return;
+    if (p && p.classList.contains('inl')) return;
     const id = (location.pathname.match(/goods\/(\d+)/) || [])[1];
-    if (id !== p.dataset.id) { p.remove(); return; }
     let c = null; try { if (window.name.startsWith('YLR:')) c = JSON.parse(window.name.slice(4)); } catch (e) {}
-    if (c && c.id === id && Array.isArray(c.data) && +c.at > +(p.dataset.at || 0)) { p.remove(); window.__ylrMain(); }
+    const has = c && c.id === id && Array.isArray(c.data);
+    if (!p) {
+      // 리뷰 페이지(m.a-bly.com)는 직접 누를 때만 수집
+      if (id && has && location.hostname !== 'm.a-bly.com' && window.__ylrClosed !== id + ':' + c.at) window.__ylrMain();
+      return;
+    }
+    if (id !== p.dataset.id) { p.remove(); if (id && has && location.hostname !== 'm.a-bly.com') window.__ylrMain(); return; }
+    if (has && +c.at > +(p.dataset.at || 0)) { p.remove(); window.__ylrMain(); }
   };
   window.addEventListener('pageshow', check);
   window.addEventListener('popstate', () => setTimeout(check, 300));
   setInterval(check, 1000);
 }
 window.__ylrMain();
+})();
