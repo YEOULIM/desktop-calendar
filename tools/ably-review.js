@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.6';
+  const VER = '1.7';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -296,6 +296,11 @@
 #${PID} .kp div{background:#fff;border:1px solid #ece8e1;border-radius:10px;padding:8px 10px}
 #${PID} .kp span{display:block;color:#8a8178;font-size:13px}
 #${PID} .kp em{font-style:normal;font-size:21px;font-weight:700}
+#${PID} .kp em .sub{font-size:13px;font-weight:600;color:#8a8178;margin-left:5px}
+#${PID} .kp em .dn{color:#b0412e}
+#${PID} tr.rt2 td{font-size:13px;color:#6f675e;background:#fcfbf8}
+#${PID} tr.rt2 td.down{color:#b0412e;font-weight:700}
+#${PID} tr.rt2 td.up{color:#3d7a3d}
 #${PID} select,#${PID} input[type=text],#${PID} input[type=search],#${PID} input[type=number],#${PID} textarea{border:1px solid #d9d3ca;border-radius:7px;padding:5px 7px;background:#fff;font-size:14px;color:#222}
 #${PID} .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 #${PID} table{border-collapse:collapse;width:100%;font-size:15px;background:#fff;table-layout:fixed}
@@ -398,8 +403,19 @@
     const curM = `${aDay.getFullYear()}-${String(aDay.getMonth() + 1).padStart(2, '0')}`;
     const mc = ms.map(m => [m, RR.filter(r => r._m === m).length]);
     const peak = mc.reduce((a, b) => b[1] > a[1] ? b : a, ['', -1]);
-    const lowPool = mc.filter(([m]) => m !== curM);
-    const low = (lowPool.length ? lowPool : mc).reduce((a, b) => b[1] < a[1] ? b : a, ['', Infinity]);
+    // 급감 시점: 달마다 '하루 평균 리뷰 수'(첫 리뷰일·분석일로 잘린 달은 실제 일수로 나눔)를 구하고
+    // 전월 대비 가장 크게 떨어진 달을 찾음 (전월 리뷰 10개 미만, 7일 미만 진행된 달은 제외)
+    const mDays = (m) => {
+      const [y, mo] = m.split('-').map(Number);
+      let a = new Date(y, mo - 1, 1), b = new Date(y, mo, 0);
+      if (first && first > a) a = first;
+      if (aDay < b) b = aDay;
+      return Math.max(0, Math.round((b - a) / 864e5) + 1);
+    };
+    const rate = {}; mc.forEach(([m, n]) => { const d = mDays(m); rate[m] = { n, d, r: d ? n / d : 0 }; });
+    const chg = {};
+    ms.forEach((m, i) => { if (!i) return; const p = rate[ms[i - 1]], c = rate[m]; if (p.r > 0 && p.n >= 10 && c.d >= 7) chg[m] = (c.r - p.r) / p.r; });
+    const drop = Object.entries(chg).reduce((a, b) => b[1] < a[1] ? b : a, ['', 0]);
     const ym = (m) => m ? m.slice(2).replace('-', '.') : '-';
     STATS = { RR, colors, by, posL, negL, sz, cl, ev };
     const mOpts = months.map(m => `<option value="${m}">${m}</option>`).join('');
@@ -416,8 +432,8 @@
     <div><span>구매중</span><em>${G.buying ? fmt(G.buying) : '-'}</em></div>
     <div title="구매중 × 0.6"><span>예상 판매량</span><em>${est ? fmt(est) : '-'}</em></div>
     <div title="${first ? `예상 판매량 ÷ ${days}일 (${R[R.length - 1]._d} 첫 리뷰 ~ 분석일)` : ''}"><span>하루 평균</span><em>${perDay ? perDay.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) : '-'}</em></div>
-    <div title="${peak[0] ? `리뷰 ${peak[1]}개` : ''}"><span>피크시즌</span><em>${ym(peak[0])}</em></div>
-    <div title="${low[0] ? `리뷰 ${low[1]}개 (진행 중인 이번 달 제외)` : ''}"><span>로우시즌</span><em>${ym(low[0])}</em></div>
+    <div title="${peak[0] ? `리뷰 ${peak[1]}개` : ''}"><span>피크시즌</span><em>${ym(peak[0])}${peak[0] ? `<small class="sub">${fmt(peak[1])}개</small>` : ''}</em></div>
+    <div title="${drop[0] ? `${ym(ms[ms.indexOf(drop[0]) - 1])} 하루 ${rate[ms[ms.indexOf(drop[0]) - 1]].r.toFixed(1)}개 → ${ym(drop[0])} 하루 ${rate[drop[0]].r.toFixed(1)}개. 리뷰는 구매 1~2주 뒤에 달려서 실제 판매 감소는 조금 더 일찍 시작돼요.` : '뚜렷하게 떨어진 달이 없어요'}"><span>급감 시작</span><em>${drop[0] && drop[1] < 0 ? `${ym(drop[0])}<small class="sub dn">▼${Math.round(-drop[1] * 100)}%</small>` : '-'}</em></div>
   </div>
   ${G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more" style="margin-top:8px;display:block">이어서 불러오기</button></div>` : ''}
   <div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button></div>
@@ -439,7 +455,10 @@
   <h4>월별 × 컬러</h4>
   <table class="${ms.length > 11 ? 'sm' : ''}"><tr><th>컬러</th><th class="sum">합계</th><th class="pct">비율</th>${ms.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}</tr>
   ${colors.map(c => `<tr><td title="${esc(c)}">${esc(c)}</td><td class="sum">${by[c].t}</td><td class="pct">${pct(by[c].t, RR.length)}%</td>${ms.map(m => `<td>${by[c][m] || ''}</td>`).join('')}</tr>`).join('')}
-  <tr class="tt"><td>합계</td><td class="sum">${RR.length}</td><td class="pct">100%</td>${ms.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}</tr></table>
+  <tr class="tt"><td>합계</td><td class="sum">${RR.length}</td><td class="pct">100%</td>${ms.map(m => `<td>${RR.filter(r => r._m === m).length}</td>`).join('')}</tr>
+  <tr class="rt2"><td title="한 달 중 실제로 판매된 일수로 나눈 하루 평균 리뷰 수">하루 리뷰</td><td class="sum"></td><td class="pct"></td>${ms.map(m => `<td>${rate[m].r ? rate[m].r.toFixed(1) : ''}</td>`).join('')}</tr>
+  <tr class="rt2"><td title="하루 리뷰 수 기준 전월 대비">전월 대비</td><td class="sum"></td><td class="pct"></td>${ms.map(m => chg[m] === undefined ? '<td></td>' : `<td class="${m === drop[0] ? 'down' : chg[m] > 0 ? 'up' : ''}">${chg[m] > 0 ? '+' : ''}${Math.round(chg[m] * 100)}%</td>`).join('')}</tr></table>
+  <div class="note">하루 리뷰 = 그 달 리뷰 수 ÷ 실제 판매 일수(첫 달은 첫 리뷰일부터, 이번 달은 오늘까지). 빨간 칸이 가장 크게 떨어진 달이에요.</div>
 </section>
 <section>
   <h4>평가 (선택 기간)</h4>
