@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '4.0.1';
+  const VER = '4.1';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = window.__YLR_VIEW && window.__YLR_VIEW.autoSave ? 'ylr-bg' : window.__YLR_VIEW && window.__YLR_VIEW.xlOnly ? 'ylr-xl' : 'ylr-panel'; // xlOnly: 시즌 캘린더 수정 팝업(엑셀 행만)
@@ -474,7 +474,9 @@ const ylrRun = async (OPT) => {
 #${PID} .fg{display:grid;grid-template-columns:140px 1fr;gap:5px 8px;align-items:start}
 #${PID} .fg label{font-size:14px;color:#5f574e;padding-top:5px}
 #${PID} .fg textarea{width:100%;min-height:30px;resize:vertical}
-#${PID} .fg input[type=text]{width:100%}
+#${PID} .fg input[type=text],#${PID} .fg select{width:100%}
+#${PID} select,#${PID} input[type=number]{width:auto}
+#${PID} .row select{max-width:100%}
 #${PID} .fg .auto{font-size:13px;color:#9a9188;padding-top:6px}
 #${PID} .btn{border:0;border-radius:9px;padding:8px 13px;cursor:pointer;font-weight:700;font-size:15px}
 #${PID} .p{background:#222;color:#fff}
@@ -868,6 +870,26 @@ ${ADD ? (() => {
     const multi = ['T', 'U', 'V', 'W'].includes(c);
     fg.insertAdjacentHTML('beforeend', `<label>${c} ${esc(label)}</label>${AUTO[c] ? '<div class="auto">계산식 자동</div>' : c === 'B' ? '<div><input type="text" data-c="B" placeholder="직접 입력 (비워 두면 빈칸)"><div class="auto" data-img></div></div>' : c === 'A' ? `<select data-c="A"><option></option>${['아우터', '상의', '팬츠', '스커트', '원피스', '패션소품'].map(o => `<option>${o}</option>`).join('')}</select>` : c === 'D' ? `<select data-c="D"><option></option>${['셀럽', '셀럽(파트너스)', '쇼핑몰', '쇼핑몰(파트너스)'].map(o => `<option>${o}</option>`).join('')}</select>` : multi ? `<textarea data-c="${c}" rows="3"></textarea>` : `<input type="text" data-c="${c}">`}`);
   });
+  /* 엑셀 T·U열용 풀어 쓴 문장 (화면의 키워드 칩은 그대로)
+     리뷰 본문이 있으면(에이블리에서 분석할 때) 그 키워드가 나온 리뷰에서 '세탁'·'입다 보니' 같은 상황을 찾아 앞에 붙임 */
+  const POS_DESC = { '색감 예쁨': '색감이 예쁨', '재질 부드러움·좋음': '재질이 부드럽고 좋음', '핏 예쁨': '핏이 예쁨', '가성비': '가격 대비 만족스러움', '두께 적당': '두께가 적당해서 입기 좋음', '코디 쉬움·데일리': '코디하기 쉬워서 데일리로 입기 좋음', '키작녀도 잘 맞음': '키 작은 사람도 기장이 잘 맞음', '배송 빠름': '배송이 빠름', '안 비침': '비치지 않음' };
+  const NEG_DESC = { '배송 느림': '배송이 오래 걸림', '보풀': '보풀이 생김', '털빠짐·먼지': '털이 빠지고 먼지가 잘 붙음', '냄새': '받았을 때 냄새가 남', '작음·크롭·낌': '생각보다 작고 짧아서 끼는 느낌', '큼·넉넉': '생각보다 크고 넉넉함', '색 어두움·탁함': '색이 화면보다 어둡고 탁함', '색이 화면과 다름·밝음': '색이 화면과 다르거나 더 밝음', '얇음·비침': '생각보다 얇아서 비침', '두꺼움·더움': '두꺼워서 입으면 더움', '불량·마감': '단추·실밥·구멍 같은 마감 불량', '늘어남·줄어듦': '늘어나거나 줄어듦', '까슬·따가움': '피부에 닿으면 까슬거리고 따가움' };
+  const descPos = (k) => POS_DESC[k] || k;
+  const descNeg = (k, rows) => {
+    let d = NEG_DESC[k] || k;
+    const tx = rows.filter(r => r._neg.includes(k) && r.contents).map(r => r.contents.replace(/\s+/g, ' '));
+    if (!tx.length) return d;
+    const share = (re) => tx.filter(t => re.test(t)).length;
+    const need = Math.max(1, Math.ceil(tx.length * 0.3));
+    if (k === '늘어남·줄어듦') { const a = share(/늘어/), b = share(/줄어|수축/); d = a && b ? '늘어나거나 줄어듦' : b ? '줄어듦' : '늘어남'; }
+    const wash = share(/(세탁|빨래|빨았|빨고|빨면|빨아|물빨|손빨|드라이|건조기)/) >= need;
+    const wear = share(/(입다 ?보니|입을수록|몇 ?번 ?입|한 ?번 ?입|하루 ?입|입고 ?나니|입었더니|착용 ?후)/) >= need;
+    if (k === '냄새' && wash) return '세탁해도 냄새가 남';
+    if (['늘어남·줄어듦', '보풀', '털빠짐·먼지', '불량·마감'].includes(k)) {
+      if (wash) d = '세탁하니까 ' + d; else if (wear) d = '입다 보니 ' + d;
+    }
+    return d;
+  };
   const F = (c) => xl.querySelector(`[data-c="${c}"]`);
   const DEF = {};
   const val = (c) => { const el = F(c); return el ? el.value.trim() : ''; };
@@ -890,11 +912,11 @@ ${ADD ? (() => {
       set('AA', ymd);
       xl.querySelector('[data-img]').innerHTML = G.img ? `<img src="${esc(G.img)}" style="height:48px;border-radius:4px;vertical-align:middle"> 참고용 대표 이미지` : '';
     }
-    set('T', posL.slice(0, 3).map(([k]) => '- ' + k).join('\n'));
-    const neg = negL.filter(([, n]) => n >= 2).slice(0, 4).map(([k, n]) => `- ${k} (${n})`);
+    set('T', posL.slice(0, 3).map(([k, n]) => `- ${descPos(k)} (${n})`).join('\n'));
+    const neg = negL.filter(([, n]) => n >= 2).slice(0, 4).map(([k, n]) => `- ${descNeg(k, RR)} (${n})`);
     const extra = [];
-    if ((sz[1] || 0) + (sz[3] || 0) >= Math.max(3, RR.length * 0.05)) extra.push(`- 사이즈: 작아요 ${sz[1] || 0} / 커요 ${sz[3] || 0}`);
-    if ((cl[1] || 0) + (cl[3] || 0) >= Math.max(3, RR.length * 0.05)) extra.push(`- 색상: 어두워요 ${cl[1] || 0} / 밝아요 ${cl[3] || 0}`);
+    if ((sz[1] || 0) + (sz[3] || 0) >= Math.max(3, RR.length * 0.05)) extra.push(`- 사이즈가 작다는 리뷰 ${sz[1] || 0}개, 크다는 리뷰 ${sz[3] || 0}개`);
+    if ((cl[1] || 0) + (cl[3] || 0) >= Math.max(3, RR.length * 0.05)) extra.push(`- 색이 화면보다 어둡다는 리뷰 ${cl[1] || 0}개, 밝다는 리뷰 ${cl[3] || 0}개`);
     set('U', [...neg, ...extra].join('\n') || '없음');
     set('V', colors.length ? `주문 많음: ${colors[0]}\n` + colors.map(c => `${c}${by[c].t}`).join('\n') : '');
     // 직접 고쳐서 저장한 칸은 그 값으로
