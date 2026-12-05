@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.2';
+  const VER = '3.2.1';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -355,12 +355,12 @@ const ylrRun = async (OPT) => {
 #${PID} .yr:first-of-type{margin-top:0}
 #${PID} .yr small{font-weight:400;color:#8a8178;font-size:13px;margin-left:6px}
 #${PID} th,#${PID} td{border:1px solid #ece8e1;padding:3px 3px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:84px}
-#${PID} th.sum,#${PID} td.sum{width:52px;font-weight:700}
+#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:78px}
+#${PID} th.sum,#${PID} td.sum{width:50px;font-weight:700}
 #${PID} td.sum{background:#faf7f2}
 #${PID} td:first-child{font-weight:700}
-#${PID} th.pct,#${PID} td.pct{width:52px;color:#6f675e;border-right:2px solid #d9d3ca}
-#${PID} th{background:#f3efe9;font-weight:600}
+#${PID} th.pct,#${PID} td.pct{width:46px;color:#6f675e;border-right:2px solid #d9d3ca}
+#${PID} th{background:#f3efe9;font-weight:600;font-size:13px;padding:4px 2px;text-overflow:clip}
 #${PID} tr.tt td{font-weight:700;background:#faf7f2}
 #${PID} .bar{display:flex;align-items:center;gap:8px;margin:3px 0}
 #${PID} .bar span{width:84px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
