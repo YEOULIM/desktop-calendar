@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.5.1';
+  const VER = '3.6';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -145,6 +145,9 @@ const ylrRun = async (OPT) => {
       let fresh = {};
       try { fresh = scrapeGoods(); } catch (e) {}
       const c = loadCache();
+      // 페이지가 덜 떠서 비어 있는 값은 저장된 값을 지우지 않게
+      const nz = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
+      fresh = nz(fresh);
       if (c && !(goRec && Date.now() - (c.at || 0) > 6 * 3600e3)) { G = { ...(c.G || {}), ...fresh, id: ID }; R0 = c.data.map(unpack); }
       else if (goRec) { goReviews({ ...((c && c.G) || {}), id: ID, ...fresh }, '시즌 캘린더에서 분석을 시작했어요.'); return; }
       else { goReviews({ id: ID, ...fresh }, '처음 분석하는 상품이에요.\n리뷰 수집 페이지로 이동하면 「리뷰 분석」 버튼을 한 번 더 눌러주세요.'); return; }
@@ -825,18 +828,24 @@ ${ADD ? (() => {
   <div class="fg"></div>
   <div class="row" style="margin-top:10px"><button class="btn p" data-a="copy">행 복사하기</button><button class="btn s" data-a="csv">리뷰 CSV 받기</button><span class="ok" data-cpmsg style="color:#3d7a3d"></span></div>
   <div class="note">엑셀 「경쟁사분석」 시트의 A열, 위에 적은 행 번호 칸을 클릭하고 Ctrl+V 하세요. L·M·O열 계산식은 그 행 번호에 맞춰 함께 들어가요.</div>`;
-  if (VIEW) { xl.querySelector('[data-a=gs]').parentElement.remove(); xl.querySelector('[data-gsset]').remove(); xl.querySelector('h4').textContent = '엑셀 행 · CSV'; }
+  if (VIEW) {
+    xl.querySelector('[data-gsset]').remove(); xl.querySelector('h4').remove();
+    const gr = xl.querySelector('[data-a=gs]').parentElement; gr.remove();
+    xl.querySelector('.fg').insertAdjacentElement('afterend', Object.assign(document.createElement('div'), { className: 'row', style: 'margin-top:10px', innerHTML: '<button class="btn g" data-a="vsave">수정 내용 저장</button><span class="ok" data-vmsg></span>' }));
+    xl.querySelector('.fg').insertAdjacentHTML('beforebegin', '<div class="note" style="margin-bottom:8px">칸을 고치고 「수정 내용 저장」을 누르면 상품 목록(경쟁사·카테고리·리뷰 수·예상 판매량)과 구글 시트에 반영돼요.</div>');
+  }
   const fg = xl.querySelector('.fg');
   COLS.forEach(([c, label]) => {
     const multi = ['T', 'U', 'V', 'W'].includes(c);
     fg.insertAdjacentHTML('beforeend', `<label>${c} ${esc(label)}</label>${AUTO[c] ? '<div class="auto">계산식 자동</div>' : c === 'B' ? '<div><input type="text" data-c="B" placeholder="직접 입력 (비워 두면 빈칸)"><div class="auto" data-img></div></div>' : c === 'A' ? `<select data-c="A"><option></option>${['아우터', '상의', '팬츠', '스커트', '원피스', '패션소품'].map(o => `<option>${o}</option>`).join('')}</select>` : c === 'D' ? `<select data-c="D"><option></option>${['셀럽', '셀럽(파트너스)', '쇼핑몰', '쇼핑몰(파트너스)'].map(o => `<option>${o}</option>`).join('')}</select>` : multi ? `<textarea data-c="${c}" rows="3"></textarea>` : `<input type="text" data-c="${c}">`}`);
   });
   const F = (c) => xl.querySelector(`[data-c="${c}"]`);
+  const DEF = {};
   const val = (c) => { const el = F(c); return el ? el.value.trim() : ''; };
   const fillRow = (all) => {
     if (!STATS) return;
     const { colors, by, RR, posL, negL, sz, cl } = STATS;
-    const set = (c, v) => { const el = F(c); if (el) el.value = v ?? ''; };
+    const set = (c, v) => { DEF[c] = String(v ?? ''); const el = F(c); if (el) el.value = v ?? ''; };
     if (all) {
       set('A', catMap(G.cats, G.name));
       set('C', G.market || '');
@@ -859,7 +868,11 @@ ${ADD ? (() => {
     if ((cl[1] || 0) + (cl[3] || 0) >= Math.max(3, RR.length * 0.05)) extra.push(`- 색상: 어두워요 ${cl[1] || 0} / 밝아요 ${cl[3] || 0}`);
     set('U', [...neg, ...extra].join('\n') || '없음');
     set('V', colors.length ? `주문 많음: ${colors[0]}\n` + colors.map(c => `${c}${by[c].t}`).join('\n') : '');
+    // 직접 고쳐서 저장한 칸은 그 값으로
+    Object.entries(G.xl || {}).forEach(([c, v]) => { const el = F(c); if (el) el.value = v; });
   };
+  // 자동으로 채운 값과 다른 칸 = 직접 고친 칸
+  const curXl = () => { const o = { ...(G.xl || {}) }; COLS.forEach(([c]) => { if (AUTO[c]) return; const el = F(c); if (!el) return; const v = el.value.trim(); if (v !== String(DEF[c] ?? '').trim()) o[c] = v; else delete o[c]; }); return o; };
 
   const rowIn = xl.querySelector('[data-f=row]');
   rowIn.value = +(LS('ylr_next_row') || 21);
@@ -901,6 +914,14 @@ ${ADD ? (() => {
   /* 구글 시트 저장: 본문 제외, 요약 1행 + 컬러×월 리뷰 수 */
   const gsIn = xl.querySelector('[data-f=gs]');
   if (gsIn) gsIn.value = gsUrl();
+  if (VIEW) xl.querySelector('[data-a=vsave]').onclick = async () => {
+    const m = xl.querySelector('[data-vmsg]');
+    const p = sheetPayload();
+    if (p.summary['경쟁사']) G.market = p.summary['경쟁사'];
+    m.style.color = '#6f675e'; m.textContent = '저장하는 중…';
+    try { const r = VIEW.onSave ? await VIEW.onSave(p) : ''; m.style.color = '#1e7d45'; m.textContent = r || '저장했어요.'; }
+    catch (e) { m.style.color = '#b0412e'; m.textContent = (e && e.message) || '저장하지 못했어요.'; }
+  };
   if (!VIEW) xl.querySelector('[data-a=gssave]').onclick = () => {
     const u = gsIn.value.trim();
     const m = xl.querySelector('[data-gsmsg]');
@@ -911,10 +932,13 @@ ${ADD ? (() => {
   };
   const sheetPayload = () => {
     const { RR, colors, by, posL, negL, sz, cl } = STATS;
+    G.xl = curXl(); if (!Object.keys(G.xl).length) delete G.xl;
+    const aD = VIEW && cachedAt ? new Date(cachedAt) : null;
+    const day = aD ? `${aD.getFullYear()}-${String(aD.getMonth() + 1).padStart(2, '0')}-${String(aD.getDate()).padStart(2, '0')}` : ymd;
     const allBy = {};
     R.forEach(r => { const c = optOf(r); allBy[c] = allBy[c] || {}; allBy[c][r._m] = (allBy[c][r._m] || 0) + 1; });
     const summary = {
-      '조사일': ymd, '상품번호': ID, '경쟁사': G.market || '', '상품명': G.name || '', 'URL': `https://mobile.a-bly.com/goods/${ID}`,
+      '조사일': day, '상품번호': ID, '경쟁사': val('C') || G.market || '', '상품명': G.name || '', 'URL': `https://mobile.a-bly.com/goods/${ID}`,
       '카테고리': val('A'), '유형': val('D'), '판매가': G.price || '', '구매중': G.buying || '', '추정 누적판매': G.buying ? Math.round(G.buying * 0.6) : '',
       '전체 리뷰 수': G.reviewCount || R.length, '불러온 리뷰 수': R.length, '만족도': G.sat ? G.sat / 100 : (R.length ? R.filter(r => r.eval === 0).length / R.length : ''),
       '첫 리뷰일': R.length ? R[R.length - 1]._d : '', '분석 기간': `${state.from} ~ ${state.to}`, '기간 리뷰 수': RR.length,
@@ -925,7 +949,7 @@ ${ADD ? (() => {
       '실측 사이즈': G.size || '', '원산지': G.origin || '', '소재': G.material || '', '대표 이미지': G.img || '',
     };
     const colorRows = [];
-    Object.keys(allBy).forEach(c => Object.keys(allBy[c]).sort().forEach(m => colorRows.push([ymd, ID, G.market || '', G.name || '', c, m, allBy[c][m]])));
+    Object.keys(allBy).forEach(c => Object.keys(allBy[c]).sort().forEach(m => colorRows.push([day, ID, val('C') || G.market || '', G.name || '', c, m, allBy[c][m]])));
     // 나중에 같은 패널로 다시 보기 위한 압축 데이터 (본문·작성자 없음)
     const idxOf = (list, k) => list.findIndex(p => p[0] === k);
     const { at: _a, ...g } = G;
@@ -1020,6 +1044,7 @@ if (!window.__ylrWatch) {
   window.__ylrWatch = true;
   const check = () => {
     if (window.__ylrBusy) return;
+    if (/ylrgo=1/.test(location.hash) && !window.__ylrGoStarted) return; // 시즌 캘린더에서 연 탭: 상품 정보가 다 뜬 뒤 시작
     const p = document.getElementById('ylr-panel');
     if (p && p.classList.contains('inl')) return;
     const id = (location.pathname.match(/goods\/(\d+)/) || [])[1];
@@ -1057,7 +1082,7 @@ if (document.documentElement.dataset.ylrAuto === '1') {
     try { if (/^https:\/\/script\.google(usercontent)?\.com\//.test(gs)) localStorage.setItem('ylr_gs_url', gs); } catch (e) {}
     try { sessionStorage.setItem('ylr_go', JSON.stringify({ id, t: Date.now() })); } catch (e) {}
     const t0 = Date.now();
-    const wait = () => { const ok = /구매하는 중|리뷰\s*[\d,]+/.test(document.body.innerText); if ((ok && Date.now() - t0 > 1200) || Date.now() - t0 > 8000) window.__ylrMain(); else setTimeout(wait, 400); };
+    const wait = () => { const ok = /구매하는 중|리뷰\s*[\d,]+/.test(document.body.innerText); if ((ok && Date.now() - t0 > 1200) || Date.now() - t0 > 8000) { window.__ylrGoStarted = true; window.__ylrMain(); } else setTimeout(wait, 400); };
     wait();
   } else if (id) {
     if (location.hostname === 'm.a-bly.com') {
