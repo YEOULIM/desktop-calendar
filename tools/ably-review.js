@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.4';
+  const VER = '3.5';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -327,7 +327,27 @@ const ylrRun = async (OPT) => {
     months = [...new Set(R.map(r => r._m))].sort();
   };
   prepare(R0);
-  const optOf = (r) => ((r.goods_option || [])[optLevel] || '(없음)').trim();
+  /* 추가 구성 (예: 니트 + 나시 추가 구매)
+     - 2단계 이후 옵션 중 '나시선택안함 X' 같은 '선택 안 함' 값이 있는 단계를 추가 구성으로 봄
+     - 추가 구성 이름은 '화이트(나시)'의 괄호 안 / '나시선택안함'의 앞부분에서 가장 많이 나온 말
+     - 본품 컬러는 '핑크(니트)' → '핑크'처럼 끝 괄호를 떼고, '[배송지연]' 같은 대괄호 메모도 뗌 */
+  const NONE_RE = /(선택\s*안\s*함|미\s*선택|추가\s*안\s*함|구매\s*안\s*함|^\s*x\s*$|없음\s*x)/i;
+  let ADD = null;
+  for (let lv = 1; lv < levels && !ADD; lv++) {
+    const vals = R.map(r => ((r.goods_option || [])[lv] || '').trim()).filter(Boolean);
+    const none = vals.filter(v => NONE_RE.test(v));
+    if (!none.length || none.length === vals.length) continue;
+    const nm = {};
+    vals.forEach(v => { if (NONE_RE.test(v)) { const m = v.match(/^(.+?)\s*(선택|추가|구매|미선택)/); if (m) nm[m[1].trim()] = (nm[m[1].trim()] || 0) + 1; } else { const m = v.match(/\(([^)]+)\)\s*$/); if (m) nm[m[1].trim()] = (nm[m[1].trim()] || 0) + 1; } });
+    const top = Object.entries(nm).sort((a, b) => b[1] - a[1])[0];
+    if (top) ADD = { lv, name: top[0] };
+  }
+  const addVal = (r) => ADD ? ((r.goods_option || [])[ADD.lv] || '').trim() : '';
+  const addOffered = (r) => { const v = addVal(r); return !!v && (NONE_RE.test(v) || v.includes(ADD.name)); };
+  const isAdd = (r) => { const v = addVal(r); return !!v && !NONE_RE.test(v) && v.includes(ADD.name); };
+  const addOpt = (r) => addVal(r).replace(/\s*\([^)]*\)\s*$/, '').trim() || addVal(r);
+  const clean0 = (v) => { v = v.replace(/\[[^\]]*\]/g, '').trim(); if (ADD) v = v.replace(/\s*\([^)]*\)\s*$/, '').trim(); return v; };
+  const optOf = (r) => { const v = ((r.goods_option || [])[optLevel] || '').trim(); return (optLevel === 0 ? clean0(v) : v) || '(없음)'; };
 
   /* ---------- 패널 ---------- */
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -398,7 +418,8 @@ const ylrRun = async (OPT) => {
 #${PID} .yr:first-of-type{margin-top:0}
 #${PID} .yr small{font-weight:400;color:#8a8178;font-size:13px;margin-left:6px}
 #${PID} th,#${PID} td{border:1px solid #ece8e1;padding:3px 3px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:78px}
+#${PID} th:first-child,#${PID} td:first-child{text-align:left;width:104px}
+#${PID} td:first-child{white-space:normal;overflow-wrap:anywhere;word-break:keep-all;line-height:1.3;text-overflow:clip}
 #${PID} th.sum,#${PID} td.sum{width:50px;font-weight:700}
 #${PID} td.sum{background:#faf7f2}
 #${PID} td:first-child{font-weight:700}
@@ -407,7 +428,13 @@ const ylrRun = async (OPT) => {
 #${PID} th{background:#f3efe9;font-weight:600;font-size:13px;padding:4px 2px;text-overflow:clip}
 #${PID} tr.tt td{font-weight:700;background:#faf7f2}
 #${PID} .bar{display:flex;align-items:center;gap:8px;margin:3px 0}
-#${PID} .bar span{width:84px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#${PID} .bar span{width:110px;flex:none;overflow-wrap:anywhere;word-break:keep-all;line-height:1.3}
+#${PID} .add{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+#${PID} .add div{background:#fff;border:1px solid #ece8e1;border-radius:10px;padding:8px 10px}
+#${PID} .add div span{display:block;font-size:13px;color:#6f675e}
+#${PID} .add div em{font-style:normal;font-weight:700;font-size:20px}
+#${PID} .add div small{font-size:13px;color:#6f675e;margin-left:4px}
+#${PID} .add div.on{background:#f1f4e9;border-color:#c9d2ad}
 #${PID} .bar i{display:block;height:14px;background:#7d8b5a;border-radius:3px}
 #${PID} .bar b{font-weight:600;font-size:14px;color:#555}
 #${PID} .rt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -629,7 +656,7 @@ const ylrRun = async (OPT) => {
   <div class="note">리드타임 = 발주해서 판매를 시작하기까지 걸리는 기간 · 리뷰 지연 = 구매부터 리뷰가 달리기까지 걸리는 기간. 판매 하락은 3주 이동평균이 피크의 절반 아래로 처음 떨어진 주에서 리뷰 지연만큼 앞당긴 날이에요. 시즌이 두 번이면 기간을 그 시즌으로 좁혀서 보세요(예: 2026-08 ~ 2026-12).</div>
 </section>
 <section>
-  <h4>컬러별 리뷰 수 (${esc(state.from)} ~ ${esc(state.to)})</h4>
+  <h4>${ADD && optLevel === 0 ? '본품 ' : ''}컬러별 리뷰 수 (${esc(state.from)} ~ ${esc(state.to)})</h4>
   ${colors.map(c => `<div class="bar"><span title="${esc(c)}">${esc(c)}</span><i style="width:${Math.max(2, by[c].t / maxT * 380)}px"></i><b>${by[c].t} (${pct(by[c].t, RR.length)}%)</b></div>`).join('')}
 </section>
 <section>
@@ -647,6 +674,26 @@ const ylrRun = async (OPT) => {
   }).join('')}
   <div class="note">하루 리뷰 = 그 달 리뷰 수 ÷ 실제 판매 일수(첫 달은 첫 리뷰일부터, 이번 달은 오늘까지). 빨간 칸이 가장 크게 떨어진 달이에요.</div>
 </section>
+${ADD ? (() => {
+    const off = RR.filter(addOffered), A = off.filter(isAdd), nA = A.length, nO = off.length, nM = nO - nA;
+    const ac = {}; A.forEach(r => { const k = addOpt(r); ac[k] = (ac[k] || 0) + 1; });
+    const acL = Object.entries(ac).sort((a, b) => b[1] - a[1]);
+    const am = ms.filter(m => off.some(r => r._m === m));
+    const nm = esc(ADD.name);
+    return `<section>
+  <h4>추가 구성 · ${nm}</h4>
+  <div class="add">
+    <div><span>본품만 구매</span><em>${pct(nM, nO)}%</em><small>${fmt(nM)}개</small></div>
+    <div class="on"><span>${nm}까지 함께 구매</span><em>${pct(nA, nO)}%</em><small>${fmt(nA)}개</small></div>
+  </div>
+  ${acL.length ? `<h4 style="font-size:14px">${nm} 옵션별</h4>${acL.map(([c, n]) => `<div class="bar"><span>${esc(c)}</span><i style="width:${Math.max(2, n / acL[0][1] * 300)}px"></i><b>${n} (${pct(n, nA)}%)</b></div>`).join('')}` : ''}
+  ${am.length ? `<table style="margin-top:10px"><tr><th>월</th>${am.map(m => `<th>${m.slice(2).replace('-', '.')}</th>`).join('')}</tr>
+  <tr><td>본품만</td>${am.map(m => `<td>${off.filter(r => r._m === m && !isAdd(r)).length}</td>`).join('')}</tr>
+  <tr><td>${nm} 함께</td>${am.map(m => `<td>${A.filter(r => r._m === m).length}</td>`).join('')}</tr>
+  <tr class="tt"><td>함께 구매율</td>${am.map(m => { const o = off.filter(r => r._m === m).length; return `<td>${pct(A.filter(r => r._m === m).length, o)}%</td>`; }).join('')}</tr></table>` : ''}
+  <div class="note">${nm} 선택지가 있던 리뷰 ${fmt(nO)}개 기준이에요${RR.length > nO ? ` (선택지가 없던 옛 옵션 리뷰 ${fmt(RR.length - nO)}개는 비율에서 빼고, 본품 컬러 수에는 넣었어요)` : ''}.</div>
+</section>`;
+  })() : ''}
 <section>
   <h4>평가 (선택 기간)</h4>
   <div class="rt">
