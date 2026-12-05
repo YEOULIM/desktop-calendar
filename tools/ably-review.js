@@ -779,7 +779,7 @@ const ylrRun = async (OPT) => {
   </div>
   ${chart}
   <div class="lg"><span><i style="background:#b9c39a"></i>주간 리뷰</span><span><i style="background:#5d6b38"></i>피크 주</span><span><i style="background:#2f3a1a;height:2px"></i>3주 이동평균</span><span><i style="background:#c07a1c;height:2px"></i>판매 하락 추정</span><span><i style="background:#b0412e;height:2px"></i>발주 마감</span></div>
-  <div class="note">리드타임 = 발주해서 판매를 시작하기까지 걸리는 기간 · 리뷰 지연 = 구매부터 리뷰가 달리기까지 걸리는 기간. 판매 하락은 3주 이동평균이 피크의 절반 아래로 처음 떨어진 주에서 리뷰 지연만큼 앞당긴 날이에요. 시즌이 두 번이면 기간을 그 시즌으로 좁혀서 보세요(예: 2026-08 ~ 2026-12).</div>
+  <div class="note">리드타임 = 발주해서 판매를 시작하기까지 걸리는 기간 · 리뷰 지연 = 구매부터 리뷰가 달리기까지 걸리는 기간. 시즌마다 따로 계산해요: 시즌 피크 주의 3주 평균이 급감 기준(피크의 ${Math.round(thr * 100)}%) 아래로 처음 떨어진 주에서 리뷰 지연과 리드타임을 뺀 날이 발주 마감이에요. 이번 시즌이 아직 안 꺾였으면 지난 시즌 날짜에 1년을 더해 「예상」으로 보여 줘요.</div>
 </section>
 <section>
   <h4>${ADD && optLevel === 0 ? '본품 ' : ''}컬러별 리뷰 수 (${esc(state.from)} ~ ${esc(state.to)})</h4>
