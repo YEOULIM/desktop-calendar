@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '4.0';
+  const VER = '4.0.1';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = window.__YLR_VIEW && window.__YLR_VIEW.autoSave ? 'ylr-bg' : window.__YLR_VIEW && window.__YLR_VIEW.xlOnly ? 'ylr-xl' : 'ylr-panel'; // xlOnly: 시즌 캘린더 수정 팝업(엑셀 행만)
@@ -590,7 +590,7 @@ const ylrRun = async (OPT) => {
       if (!W.length) return '<div class="note">선택 기간에 리뷰가 없어요.</div>';
       const VW = 640, VH = 190, L = 30, Rt = 6, T = 14, B = 24, n = W.length;
       const max = Math.max(1, ...W.map(w => Math.max(w.r, w.sm)));
-      const nice = Math.ceil(max / 5) * 5;
+      const nice = Math.ceil(max * 1.25 / 5) * 5; // 위쪽에 막대 숫자·표시 글씨 자리
       const bw = (VW - L - Rt) / n;
       const x = (i) => L + i * bw, y = (v) => T + (VH - T - B) * (1 - v / nice);
       const xd = (d) => L + ((+d - +W[0].s) / (7 * DAY)) * bw;
