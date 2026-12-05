@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.7';
+  const VER = '1.8';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -298,6 +298,12 @@
 #${PID} .kp em{font-style:normal;font-size:21px;font-weight:700}
 #${PID} .kp em .sub{font-size:13px;font-weight:600;color:#8a8178;margin-left:5px}
 #${PID} .kp em .dn{color:#b0412e}
+#${PID} .kp .order{grid-column:1/-1;background:#fbeee9;border-color:#e9b9ab;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#${PID} .kp .order span{display:inline;color:#8a3b25;font-weight:700}
+#${PID} .kp .order em{color:#b0412e}
+#${PID} .kp .order small{color:#8a6a5e;font-size:13px}
+#${PID} .lg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:13px;color:#6f675e}
+#${PID} .lg i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
 #${PID} tr.rt2 td{font-size:13px;color:#6f675e;background:#fcfbf8}
 #${PID} tr.rt2 td.down{color:#b0412e;font-weight:700}
 #${PID} tr.rt2 td.up{color:#3d7a3d}
@@ -417,6 +423,58 @@
     ms.forEach((m, i) => { if (!i) return; const p = rate[ms[i - 1]], c = rate[m]; if (p.r > 0 && p.n >= 10 && c.d >= 7) chg[m] = (c.r - p.r) / p.r; });
     const drop = Object.entries(chg).reduce((a, b) => b[1] < a[1] ? b : a, ['', 0]);
     const ym = (m) => m ? m.slice(2).replace('-', '.') : '-';
+
+    /* 주간 추이 + 발주 마감
+       - 주(월~일)마다 리뷰 수를 세고, 첫 주·이번 주처럼 덜 찬 주는 7일 기준으로 환산
+       - 앞뒤 1주씩 묶은 3주 이동평균으로 피크 주를 찾음
+       - 피크 뒤 이동평균이 피크의 절반 아래로 처음 떨어진 주 = 리뷰 하락 주
+       - 판매 하락 추정일 = 리뷰 하락 주 시작일 − 리뷰 지연(일)
+       - 발주 마감 = 판매 하락 추정일 − 리드타임(일) */
+    const lead = Math.max(0, +(LS('ylr_lead') || 21)), lag = Math.max(0, +(LS('ylr_lag') || 10));
+    const DAY = 864e5;
+    const monday = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+    const W = [];
+    if (RR.length) {
+      const w0 = monday(RR[RR.length - 1]._d + 'T00:00:00');
+      const [ty, tm] = state.to.split('-').map(Number);
+      const endD = new Date(Math.min(+aDay, +new Date(ty, tm, 0)));
+      for (let t = new Date(w0); t <= endD; t = new Date(+t + 7 * DAY)) W.push({ s: t, n: 0 });
+      RR.forEach(r => { const i = Math.round((monday(r._d + 'T00:00:00') - w0) / (7 * DAY)); if (W[i]) W[i].n++; });
+      W.forEach(w => {
+        const lo = Math.max(+w.s, first ? +first : +w.s), hi = Math.min(+w.s + 6 * DAY, +endD);
+        w.d = Math.max(1, Math.round((hi - lo) / DAY) + 1);
+        w.r = w.n / w.d * 7;
+      });
+      W.forEach((w, i) => { const a = W.slice(Math.max(0, i - 1), i + 2); w.sm = a.reduce((x, y) => x + y.r, 0) / a.length; });
+    }
+    const pw = W.length ? W.reduce((a, w, i) => w.sm > W[a].sm ? i : a, 0) : -1;
+    let dw = -1;
+    for (let i = pw + 1; pw >= 0 && i < W.length; i++) if (W[i].sm < W[pw].sm * 0.5) { dw = i; break; }
+    const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
+    const saleDrop = dw >= 0 ? new Date(+W[dw].s - lag * DAY) : null;
+    const orderBy = saleDrop ? new Date(+saleDrop - lead * DAY) : null;
+    const chart = (() => {
+      if (!W.length) return '<div class="note">선택 기간에 리뷰가 없어요.</div>';
+      const VW = 640, VH = 190, L = 30, Rt = 6, T = 14, B = 24, n = W.length;
+      const max = Math.max(1, ...W.map(w => Math.max(w.r, w.sm)));
+      const nice = Math.ceil(max / 5) * 5;
+      const bw = (VW - L - Rt) / n;
+      const x = (i) => L + i * bw, y = (v) => T + (VH - T - B) * (1 - v / nice);
+      const xd = (d) => L + ((+d - +W[0].s) / (7 * DAY)) * bw;
+      let g = '';
+      [0, nice / 2, nice].forEach(v => { g += `<line x1="${L}" x2="${VW - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="#ece8e1"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#9a9188">${Math.round(v)}</text>`; });
+      W.forEach((w, i) => {
+        const partial = w.d < 7;
+        g += `<rect x="${x(i) + 1}" y="${y(w.r)}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, VH - B - y(w.r))}" rx="2" fill="${i === pw ? '#5d6b38' : '#b9c39a'}" ${partial ? 'fill-opacity=".45"' : ''}><title>${md(w.s)} 주: 리뷰 ${w.n}개${partial ? ` (${w.d}일치, 7일 환산 ${w.r.toFixed(1)})` : ''}</title></rect>`;
+      });
+      g += `<polyline fill="none" stroke="#2f3a1a" stroke-width="2" points="${W.map((w, i) => `${x(i) + bw / 2},${y(w.sm)}`).join(' ')}"/>`;
+      let lastM = -1;
+      W.forEach((w, i) => { const m = w.s.getMonth(); if (m !== lastM) { lastM = m; g += `<text x="${x(i) + 1}" y="${VH - 7}" font-size="11" fill="#7a6f62">${String(w.s.getFullYear()).slice(2)}.${String(m + 1).padStart(2, '0')}</text>`; } });
+      const mark = (d, color, label, dash) => { if (!d) return; const xx = xd(d); if (xx < L - 1 || xx > VW - Rt + 1) return; g += `<line x1="${xx}" x2="${xx}" y1="${T - 4}" y2="${VH - B}" stroke="${color}" stroke-width="2" ${dash ? 'stroke-dasharray="4 3"' : ''}/><text x="${Math.min(VW - Rt - 2, xx + 3)}" y="${T + 6}" font-size="11" font-weight="700" fill="${color}" text-anchor="${xx > VW - 90 ? 'end' : 'start'}">${label}</text>`; };
+      mark(orderBy, '#b0412e', '발주 마감');
+      mark(saleDrop, '#c07a1c', '판매 하락', true);
+      return `<svg viewBox="0 0 ${VW} ${VH}" width="100%" style="display:block;background:#fff;border:1px solid #ece8e1;border-radius:10px">${g}</svg>`;
+    })();
     STATS = { RR, colors, by, posL, negL, sz, cl, ev };
     const mOpts = months.map(m => `<option value="${m}">${m}</option>`).join('');
     const age = cachedAt ? Math.round((Date.now() - cachedAt) / 60000) : null;
@@ -434,6 +492,7 @@
     <div title="${first ? `예상 판매량 ÷ ${days}일 (${R[R.length - 1]._d} 첫 리뷰 ~ 분석일)` : ''}"><span>하루 평균</span><em>${perDay ? perDay.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) : '-'}</em></div>
     <div title="${peak[0] ? `리뷰 ${peak[1]}개` : ''}"><span>피크시즌</span><em>${ym(peak[0])}${peak[0] ? `<small class="sub">${fmt(peak[1])}개</small>` : ''}</em></div>
     <div title="${drop[0] ? `${ym(ms[ms.indexOf(drop[0]) - 1])} 하루 ${rate[ms[ms.indexOf(drop[0]) - 1]].r.toFixed(1)}개 → ${ym(drop[0])} 하루 ${rate[drop[0]].r.toFixed(1)}개. 리뷰는 구매 1~2주 뒤에 달려서 실제 판매 감소는 조금 더 일찍 시작돼요.` : '뚜렷하게 떨어진 달이 없어요'}"><span>급감 시작</span><em>${drop[0] && drop[1] < 0 ? `${ym(drop[0])}<small class="sub dn">▼${Math.round(-drop[1] * 100)}%</small>` : '-'}</em></div>
+    <div class="order"><span>발주 마감</span><em>${orderBy ? `${orderBy.getFullYear() % 100}.${String(orderBy.getMonth() + 1).padStart(2, '0')}.${String(orderBy.getDate()).padStart(2, '0')}` : '-'}</em><small>${orderBy ? `피크 ${md(W[pw].s)} 주 → 판매 하락 추정 ${md(saleDrop)} − 리드타임 ${lead}일` : '선택 기간 안에서 피크 뒤 하락이 아직 안 보여요'}</small></div>
   </div>
   ${G.reviewCount && R.length < G.reviewCount ? `<div class="warn">리뷰 ${fmt(G.reviewCount)}개 중 ${fmt(R.length)}개만 불러왔어요. 오래된 달이 빠져 있을 수 있어요. <button class="btn p" data-a="more" style="margin-top:8px;display:block">이어서 불러오기</button></div>` : ''}
   <div class="info"><span>${ageTxt}</span><button class="btn s" data-a="refresh">새로 불러오기</button></div>
@@ -446,6 +505,16 @@
     <button class="chip" data-q="all">전체 기간</button>
     ${levels > 1 ? `<select data-k="lv">${Array.from({ length: levels }, (_, i) => `<option value="${i}" ${i === optLevel ? 'selected' : ''}>옵션 ${i + 1}단계</option>`).join('')}</select>` : ''}
   </div>
+</section>
+<section>
+  <h4>주간 리뷰 추이 · 발주 마감</h4>
+  <div class="row" style="margin-bottom:8px">
+    <label>리드타임 <input type="number" data-n="lead" value="${lead}" min="0" style="width:62px"> 일</label>
+    <label style="margin-left:8px">리뷰 지연 <input type="number" data-n="lag" value="${lag}" min="0" style="width:62px"> 일</label>
+  </div>
+  ${chart}
+  <div class="lg"><span><i style="background:#b9c39a"></i>주간 리뷰</span><span><i style="background:#5d6b38"></i>피크 주</span><span><i style="background:#2f3a1a;height:2px"></i>3주 이동평균</span><span><i style="background:#c07a1c;height:2px"></i>판매 하락 추정</span><span><i style="background:#b0412e;height:2px"></i>발주 마감</span></div>
+  <div class="note">리드타임 = 발주해서 판매를 시작하기까지 걸리는 기간 · 리뷰 지연 = 구매부터 리뷰가 달리기까지 걸리는 기간. 판매 하락은 3주 이동평균이 피크의 절반 아래로 처음 떨어진 주에서 리뷰 지연만큼 앞당긴 날이에요. 시즌이 두 번이면 기간을 그 시즌으로 좁혀서 보세요(예: 2026-08 ~ 2026-12).</div>
 </section>
 <section>
   <h4>컬러별 리뷰 수 (${esc(state.from)} ~ ${esc(state.to)})</h4>
@@ -487,6 +556,7 @@
     const $ = (s) => body.querySelector(s);
     $('[data-k=from]').value = state.from;
     $('[data-k=to]').value = state.to;
+    body.querySelectorAll('input[data-n]').forEach(inp => inp.onchange = () => { LS('ylr_' + inp.dataset.n, String(Math.max(0, +inp.value || 0))); render(); });
     body.querySelectorAll('select[data-k]').forEach(s => s.onchange = () => {
       const k = s.dataset.k;
       if (k === 'lv') { optLevel = +s.value; state.color = ''; }
