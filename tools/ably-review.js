@@ -6,7 +6,7 @@ window.__ylrMain = async (opts) => {
   try { await ylrRun(opts || {}); } finally { window.__ylrBusy = false; }
 };
 const ylrRun = async (OPT) => {
-  const VER = '3.5';
+  const VER = '3.5.1';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -115,6 +115,13 @@ const ylrRun = async (OPT) => {
           size = rows.map(r => (rows.length > 1 || !/^free$/i.test(r.label) ? r.label + ' ' : '') + cols.map((c, k) => short(c) + r.vals[k]).join(' ')).join('\n');
         }
       }
+    }
+    // 상품명이 바뀐 상품은 위 방식이 안 맞음 → 사진 아래 쇼핑몰 이름(제목 앞부분과 같은 짧은 글자)을 찾음
+    if (!market && full) {
+      const ft = full + ' ';
+      let best = '';
+      document.querySelectorAll('div,span,a,p').forEach(e => { if (e.children.length > 2) return; const t = (e.innerText || '').replace(/\s*[>›]\s*$/, '').trim(); if (t && t.length > best.length && t.length < 30 && !t.includes('\n') && ft.startsWith(t + ' ')) best = t; });
+      market = best;
     }
     if (!market) { const a = [...document.querySelectorAll('a[href*="/market"]')].map(x => x.textContent.trim()).find(t => t && t.length < 30); if (a) market = a.replace(/\s*>$/, ''); }
     const g = { id: ID, name, market, cats, img, price, buying, reviewCount, sat, origin, material, size, at: Date.now() };
