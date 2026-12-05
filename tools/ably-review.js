@@ -1,6 +1,6 @@
 /* 여늘 리뷰 분석 — 에이블리 리뷰 수집·집계 북마크릿 본체 */
 (async () => {
-  const VER = '1.8.2';
+  const VER = '1.9';
   const H = location.hostname, P = location.pathname;
   const gm = P.match(/goods\/(\d+)/);
   const PID = 'ylr-panel';
@@ -302,6 +302,13 @@
 #${PID} .kp .order span{display:inline;color:#8a3b25;font-weight:700}
 #${PID} .kp .order em{color:#b0412e}
 #${PID} .kp .order small{color:#8a6a5e;font-size:13px}
+#${PID} .cw{position:relative}
+#${PID} .tip{display:none;position:absolute;top:-6px;transform:translateY(-100%);background:#222;color:#fff;border-radius:9px;padding:8px 11px;font-size:13px;line-height:1.5;white-space:nowrap;pointer-events:none;z-index:3;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+#${PID} .tip .h{font-weight:700;margin-bottom:2px}
+#${PID} .tip .g{color:#bbb}
+#${PID} .tip b.t1{background:#5d6b38;color:#fff;border-radius:4px;padding:0 5px;font-weight:600}
+#${PID} .tip b.t2{background:#c07a1c;color:#fff;border-radius:4px;padding:0 5px;font-weight:600}
+#${PID} .tip b.t3{background:#b0412e;color:#fff;border-radius:4px;padding:0 5px;font-weight:600}
 #${PID} .lg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:13px;color:#6f675e}
 #${PID} .lg i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
 #${PID} tr.rt2 td{font-size:13px;color:#6f675e;background:#fcfbf8}
@@ -453,6 +460,7 @@
     const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
     const saleDrop = dw >= 0 ? new Date(+W[dw].s - lag * DAY) : null;
     const orderBy = saleDrop ? new Date(+saleDrop - lead * DAY) : null;
+    let CH = null;
     const chart = (() => {
       if (!W.length) return '<div class="note">선택 기간에 리뷰가 없어요.</div>';
       const VW = 640, VH = 190, L = 30, Rt = 6, T = 14, B = 24, n = W.length;
@@ -465,7 +473,7 @@
       [0, nice / 2, nice].forEach(v => { g += `<line x1="${L}" x2="${VW - Rt}" y1="${y(v)}" y2="${y(v)}" stroke="#ece8e1"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#9a9188">${Math.round(v)}</text>`; });
       W.forEach((w, i) => {
         const partial = w.d < 7;
-        g += `<rect x="${x(i) + 1}" y="${y(w.r)}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, VH - B - y(w.r))}" rx="2" fill="${i === pw ? '#5d6b38' : '#b9c39a'}" ${partial ? 'fill-opacity=".45"' : ''}><title>${md(w.s)} 주: 리뷰 ${w.n}개${partial ? ` (${w.d}일치, 7일 환산 ${w.r.toFixed(1)})` : ''}</title></rect>`;
+        g += `<rect data-b="${i}" x="${x(i) + 1}" y="${y(w.r)}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, VH - B - y(w.r))}" rx="2" fill="${i === pw ? '#5d6b38' : '#b9c39a'}" ${partial ? 'fill-opacity=".45"' : ''}/>`;
       });
       g += `<polyline fill="none" stroke="#2f3a1a" stroke-width="2" points="${W.map((w, i) => `${x(i) + bw / 2},${y(w.sm)}`).join(' ')}"/>`;
       let lastM = -1;
@@ -480,7 +488,9 @@
       };
       mark(orderBy, '#b0412e', '발주 마감', false, 'end', 0);
       mark(saleDrop, '#c07a1c', '판매 하락', true, 'start', 1);
-      return `<svg viewBox="0 0 ${VW} ${VH}" width="100%" style="display:block;background:#fff;border:1px solid #ece8e1;border-radius:10px">${g}</svg>`;
+      W.forEach((w, i) => { g += `<rect data-i="${i}" x="${x(i)}" y="${T - 4}" width="${bw}" height="${VH - B - T + 4}" fill="transparent" style="cursor:pointer"/>`; });
+      CH = { VW, L, bw };
+      return `<div class="cw"><svg viewBox="0 0 ${VW} ${VH}" width="100%" style="display:block;background:#fff;border:1px solid #ece8e1;border-radius:10px">${g}</svg><div class="tip"></div></div>`;
     })();
     STATS = { RR, colors, by, posL, negL, sz, cl, ev };
     const mOpts = months.map(m => `<option value="${m}">${m}</option>`).join('');
@@ -563,6 +573,34 @@
     const $ = (s) => body.querySelector(s);
     $('[data-k=from]').value = state.from;
     $('[data-k=to]').value = state.to;
+    // 그래프 말풍선
+    const cw = body.querySelector('.cw');
+    if (cw && CH) {
+      const tip = cw.querySelector('.tip'), svg = cw.querySelector('svg');
+      const peakSm = pw >= 0 ? W[pw].sm : 0;
+      const inWeek = (d, w) => d && +d >= +w.s && +d < +w.s + 7 * DAY;
+      const show = (i) => {
+        const w = W[i]; if (!w) return;
+        const end = new Date(+w.s + 6 * DAY);
+        const tags = [];
+        if (i === pw) tags.push('<b class="t1">피크 주</b>');
+        if (inWeek(saleDrop, w)) tags.push('<b class="t2">판매 하락 추정</b>');
+        if (inWeek(orderBy, w)) tags.push('<b class="t3">발주 마감</b>');
+        if (i === dw) tags.push('<b class="t2">리뷰 절반 이하로 감소</b>');
+        tip.innerHTML = `<div class="h">${md(w.s)} ~ ${md(end)}</div>
+          <div>리뷰 <b>${w.n}</b>개${w.d < 7 ? ` <span class="g">(${w.d}일치 · 7일 환산 ${w.r.toFixed(1)}개)</span>` : ''}</div>
+          <div>3주 평균 ${w.sm.toFixed(1)}개${peakSm ? ` <span class="g">· 피크 대비 ${Math.round(w.sm / peakSm * 100)}%</span>` : ''}</div>
+          ${tags.length ? `<div style="margin-top:4px">${tags.join(' ')}</div>` : ''}`;
+        const k = svg.clientWidth / CH.VW;
+        const cx = (CH.L + (i + 0.5) * CH.bw) * k;
+        tip.style.display = 'block';
+        const tw = tip.offsetWidth;
+        tip.style.left = Math.min(Math.max(0, cx - tw / 2), svg.clientWidth - tw) + 'px';
+        svg.querySelectorAll('[data-b]').forEach(r => r.setAttribute('stroke', r.dataset.b == i ? '#222' : 'none'));
+      };
+      cw.querySelectorAll('[data-i]').forEach(r => { r.onmouseenter = () => show(+r.dataset.i); r.onclick = () => show(+r.dataset.i); });
+      svg.onmouseleave = () => { tip.style.display = 'none'; svg.querySelectorAll('[data-b]').forEach(r => r.setAttribute('stroke', 'none')); };
+    }
     body.querySelectorAll('input[data-n]').forEach(inp => inp.onchange = () => { LS('ylr_' + inp.dataset.n, String(Math.max(0, +inp.value || 0))); render(); });
     body.querySelectorAll('select[data-k]').forEach(s => s.onchange = () => {
       const k = s.dataset.k;
